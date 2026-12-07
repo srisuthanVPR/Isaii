@@ -1,0 +1,1 @@
+{"indexes":[{"v":{"$numberInt":"2"},"key":{"_id":{"$numberInt":"1"}},"name":"_id_"},{"v":{"$numberInt":"2"},"key":{"orderId":{"$numberInt":"1"}},"name":"orderId_1","background":true},{"v":{"$numberInt":"2"},"key":{"clusterId":{"$numberInt":"1"}},"name":"clusterId_1","background":true}],"uuid":"cbe233c23fb648c8a07ac4fde38a3b20","collectionName":"orderitems","type":"collection"}

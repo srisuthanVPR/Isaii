@@ -1,0 +1,16 @@
+{
+  "name": "GramaForge AI",
+  "short_name": "GramaForge",
+  "description": "Empowering Rural Industries Through Intelligent Manufacturing",
+  "start_url": "/artisan/dashboard",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

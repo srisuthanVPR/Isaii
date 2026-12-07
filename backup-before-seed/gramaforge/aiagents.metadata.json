@@ -1,0 +1,1 @@
+{"indexes":[{"v":{"$numberInt":"2"},"key":{"_id":{"$numberInt":"1"}},"name":"_id_"},{"v":{"$numberInt":"2"},"key":{"agentKey":{"$numberInt":"1"}},"name":"agentKey_1","background":true,"unique":true}],"uuid":"3f93fc85c39c41978ab4e46ce375a824","collectionName":"aiagents","type":"collection"}
