@@ -58,4 +58,4 @@ Public QR Passport Sample: `http://localhost:5173/verify/GF-PASS-DEMO01`
 
 Run the seed command only with an empty, disposable development database configured in backend/.env. The seed replaces records in the configured database.
 
-Run npm run test:backend against local MongoDB. The suite creates and cleans up a unique database for each run. An optional MONGO_TEST_URI selects the MongoDB server, and its database name is overridden. Run npm run test:ai for Python checks and npm --prefix frontend run build to verify the web bundle.
+Run npm test from the repository root or backend directory. The runner starts a temporary loopback MongoDB using mongod on PATH, then cleans it up. Set MONGOD_PATH if the executable is installed outside PATH. Set MONGO_TEST_URI only for a disposable test server. The suite always uses a unique database name. Run npm run test:ai for Python checks and npm --prefix frontend run build for the frontend.

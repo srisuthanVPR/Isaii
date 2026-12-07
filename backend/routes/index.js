@@ -13,7 +13,7 @@ router.get('/health', async (_req, res) => {
     aiService: {
       ...ai,
       message: ai.online
-        ? 'Python FastAPI AI microservice is online'
+        ? (ai.authenticated ? 'Python AI service is online and authenticated' : 'Python AI service is reachable; authentication could not be verified')
         : 'AI microservice temporarily unavailable; deterministic backend fallbacks active',
     },
     timestamp: new Date().toISOString(),

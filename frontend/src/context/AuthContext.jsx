@@ -36,15 +36,11 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     if (!user) return undefined;
-    const socketUrl = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
-    const s = io(socketUrl, { transports: ['websocket', 'polling'] });
-    s.on('connect', () => {
-      s.emit('join', {
-        userId: user._id,
-        clusterId: user.clusterId?._id || user.clusterId || null,
-        role: user.role,
-      });
-    });
+    const socketUrl = import.meta.env.VITE_SOCKET_URL || (import.meta.env.DEV ? 'http://localhost:5000' : '');
+    if (!socketUrl) return undefined;
+    const token = sessionStorage.getItem('gf_session_token') || localStorage.getItem('gf_session_token');
+    if (!token) return undefined;
+    const s = io(socketUrl, { transports: ['websocket', 'polling'], auth: { token } });
     setSocket(s);
     return () => s.disconnect();
   }, [user?._id]);

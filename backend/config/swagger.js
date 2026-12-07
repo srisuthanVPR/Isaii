@@ -22,11 +22,6 @@ const options = {
           scheme: 'bearer',
           bearerFormat: 'JWT',
         },
-        aiServiceKey: {
-          type: 'apiKey',
-          in: 'header',
-          name: 'X-AI-Service-Key',
-        },
       },
     },
     security: [{ bearerAuth: [] }],

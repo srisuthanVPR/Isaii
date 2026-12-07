@@ -1,18 +1,15 @@
 import os
+from hmac import compare_digest
 from fastapi import Header, HTTPException
 from pydantic import BaseModel, Field
 from typing import Any, Dict, List, Optional
 
-AI_SERVICE_API_KEY = os.getenv(
-    "AI_SERVICE_API_KEY",
-    "dev_only_ai_service_shared_secret_gramaforge_2026",
-)
-
-
 def verify_service_key(x_ai_service_key: Optional[str] = Header(default=None)):
-    if not x_ai_service_key or x_ai_service_key != AI_SERVICE_API_KEY:
+    expected_key = os.getenv("AI_SERVICE_API_KEY", "").strip()
+    if not expected_key:
+        raise HTTPException(status_code=503, detail="AI service authentication is not configured")
+    if not x_ai_service_key or not compare_digest(x_ai_service_key.encode(), expected_key.encode()):
         raise HTTPException(status_code=401, detail="Invalid or missing X-AI-Service-Key")
-    return x_ai_service_key
 
 
 class DemandRequest(BaseModel):

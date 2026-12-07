@@ -25,11 +25,11 @@ exports.register = asyncHandler(async (req, res) => {
     throw new ApiError(409, 'An account with this email already exists');
   }
 
-  // Prevent self-registration as super_admin
-  const safeRole = ['cluster_admin', 'artisan', 'customer', 'supplier'].includes(role) ? role : 'customer';
+  // Administrators assign privileged roles through the protected user endpoint.
+  const safeRole = ['artisan', 'customer', 'supplier'].includes(role) ? role : 'customer';
 
   let resolvedClusterId = clusterId || null;
-  if (['cluster_admin', 'artisan'].includes(safeRole) && !resolvedClusterId) {
+  if (safeRole === 'artisan' && !resolvedClusterId) {
     const firstApproved = await Cluster.findOne({ approvalStatus: 'approved' }).select('_id').lean();
     if (!firstApproved) {
       throw new ApiError(400, 'No approved manufacturing cluster available for registration');

@@ -32,8 +32,12 @@ const errorHandler = (err, req, res, _next) => {
     message = err.message;
   }
 
-  if (process.env.NODE_ENV !== 'test' && statusCode >= 500) {
-    console.error('[Error]', err);
+  if (statusCode >= 500) {
+    if (process.env.NODE_ENV !== 'test') {
+      console.error('[Request failed]', { method: req.method, statusCode, name: err.name });
+    }
+    if (!err.isOperational) message = 'Internal server error';
+    details = null;
   }
 
   res.status(statusCode).json({

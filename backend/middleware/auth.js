@@ -3,31 +3,20 @@ const env = require('../config/env');
 const { User, Artisan, Customer, Supplier } = require('../models');
 const { ApiError } = require('./errorHandler');
 
+const authenticateSession = async (token) => {
+  const { userId } = jwt.verify(token, env.jwtSecret, { algorithms: ['HS256'] });
+  return User.findById(userId).lean();
+};
+
 const authenticate = async (req, res, next) => {
   try {
-    // Allow internal AI microservice authenticated calls when X-AI-Service-Key matches
-    const serviceKey = req.headers['x-ai-service-key'];
-    if (serviceKey && serviceKey === env.aiServiceApiKey) {
-      req.user = {
-        _id: '000000000000000000000000',
-        name: 'GramaForge AI Microservice',
-        email: 'ai-service@gramaforge.internal',
-        role: 'super_admin',
-        clusterId: req.headers['x-cluster-id'] || null,
-        isAiService: true,
-      };
-      return next();
-    }
-
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return next(new ApiError(401, 'Authentication token missing'));
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, env.jwtSecret);
-
-    const user = await User.findById(decoded.userId).lean();
+    const user = await authenticateSession(token);
     if (!user || !user.isActive) {
       return next(new ApiError(401, 'User account not found or inactive'));
     }
@@ -97,4 +86,4 @@ const enforceClusterScope = (req, res, next) => {
   next();
 };
 
-module.exports = { authenticate, authorize, enforceClusterScope };
+module.exports = { authenticate, authenticateSession, authorize, enforceClusterScope };

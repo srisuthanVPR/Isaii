@@ -6,7 +6,7 @@ const registerValidator = [
   body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
   body('role')
     .optional()
-    .isIn(['cluster_admin', 'artisan', 'customer', 'supplier'])
+    .isIn(['artisan', 'customer', 'supplier'])
     .withMessage('Invalid role'),
   body('preferredLanguage').optional().isIn(['en', 'ta']),
 ];

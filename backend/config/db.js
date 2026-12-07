@@ -9,6 +9,8 @@ const connectDB = async (uriOverride, { dbName } = {}) => {
     return mongoose.connection;
   }
 
+  if (mongoose.connection.readyState === 2) return mongoose.connection.asPromise();
+
   mongoose.set('strictQuery', true);
 
   try {

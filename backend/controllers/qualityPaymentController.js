@@ -14,13 +14,16 @@ const { calculateArtisanWage } = require('../services/financeService');
 const { logAudit, createNotification } = require('../services/auditService');
 
 // ---- Quality Inspection ----
-exports.listQualityReports = asyncHandler(async (req, res) => {
-  const filter = {};
-  if (req.user.role === 'artisan' && req.artisanProfile) {
-    filter.artisanId = req.artisanProfile._id;
-  } else if (req.effectiveClusterId) {
-    filter.clusterId = req.effectiveClusterId;
+const qualityScope = (req) => {
+  const scope = req.effectiveClusterId ? { clusterId: req.effectiveClusterId } : {};
+  if (req.user.role === 'artisan') {
+    if (!req.artisanProfile) throw new ApiError(403, 'Artisan profile required');
+    scope.artisanId = req.artisanProfile._id;
   }
+  return scope;
+};
+exports.listQualityReports = asyncHandler(async (req, res) => {
+  const filter = qualityScope(req);
   if (req.query.humanDecision) filter.humanDecision = req.query.humanDecision;
 
   const reports = await QualityReport.find(filter)
@@ -37,11 +40,11 @@ exports.inspectProductImage = asyncHandler(async (req, res) => {
   const { taskId, batchSize = 1, idempotencyKey, imageUrl: providedImageUrl } = req.body;
 
   if (idempotencyKey) {
-    const dup = await QualityReport.findOne({ idempotencyKey }).lean();
+    const dup = await QualityReport.findOne({ ...qualityScope(req), idempotencyKey }).lean();
     if (dup) return sendSuccess(res, dup, 'Duplicate quality submission skipped (idempotent)');
   }
 
-  const task = await ProductionTask.findById(taskId).lean();
+  const task = await ProductionTask.findOne({ ...qualityScope(req), _id: taskId }).lean();
   if (!task) throw new ApiError(404, 'Production task not found');
 
   const artisanId = req.artisanProfile?._id || task.artisanId || req.body.artisanId;
@@ -70,17 +73,16 @@ exports.inspectProductImage = asyncHandler(async (req, res) => {
     },
     async () => ({
       operating_mode: 'demonstration_opencv_heuristic',
-      disclaimer:
-        'Demonstration mode active (no trained textile YOLO weights loaded). Results are heuristic image checks and require human verification.',
-      quality_score: 91,
-      ai_status: 'Pass',
+      disclaimer: 'The AI service was unavailable. No automated inspection was performed.',
+      quality_score: 0,
+      ai_status: 'Review Required',
       defects: [],
-      recommended_action: 'Visual texture appears consistent. Proceed to final human quality sign-off.',
+      recommended_action: 'Inspect the product manually before sign-off.',
     })
   );
 
   const qty = Math.max(1, Number(batchSize));
-  const aiStatus = aiInspection.ai_status || 'Pass';
+  const aiStatus = aiInspection.ai_status || 'Review Required';
   const approvedUnits = aiStatus === 'Fail' ? 0 : qty;
   const rejectedUnits = aiStatus === 'Fail' ? qty : 0;
 
@@ -98,7 +100,7 @@ exports.inspectProductImage = asyncHandler(async (req, res) => {
     batchSize: qty,
     approvedUnits,
     rejectedUnits,
-    qualityScore: aiInspection.quality_score ?? 88,
+    qualityScore: aiInspection.quality_score ?? 0,
     aiStatus,
     operatingMode: aiInspection.operating_mode || 'demonstration_opencv_heuristic',
     defects: aiInspection.defects || [],
@@ -194,7 +196,7 @@ exports.reviewQualityReport = asyncHandler(async (req, res) => {
 });
 
 exports.submitPostRepairInspection = asyncHandler(async (req, res) => {
-  const report = await QualityReport.findById(req.params.id);
+  const report = await QualityReport.findOne({ ...qualityScope(req), _id: req.params.id });
   if (!report) throw new ApiError(404, 'Quality report not found');
 
   let postImageUrl = req.body.postRepairImageUrl || '/uploads/sample-fabric-repaired.png';

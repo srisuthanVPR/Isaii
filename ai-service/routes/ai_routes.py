@@ -38,6 +38,11 @@ from agents.multi_agent import execute_multi_agent_workflow
 router = APIRouter(prefix="/ai", dependencies=[Depends(verify_service_key)])
 
 
+@router.get("/health")
+def authenticated_health_check():
+    return {"status": "ok", "service": "gramaforge-ai-service"}
+
+
 @router.post("/predict-demand")
 def api_predict_demand(req: DemandRequest):
     return predict_demand(req.historical_monthly_orders, req.horizon_months, req.season_factor)

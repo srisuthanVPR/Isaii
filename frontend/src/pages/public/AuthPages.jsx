@@ -158,7 +158,6 @@ export function RegisterPage() {
                 <option value="customer">Customer</option>
                 <option value="artisan">Artisan</option>
                 <option value="supplier">Supplier</option>
-                <option value="cluster_admin">Cluster Admin</option>
               </select>
             </div>
             <div>
@@ -169,7 +168,7 @@ export function RegisterPage() {
               </select>
             </div>
           </div>
-          {['artisan', 'cluster_admin'].includes(selectedRole) && clusters.length > 0 && (
+          {selectedRole === 'artisan' && clusters.length > 0 && (
             <div>
               <label className="block text-xs font-medium mb-1">Manufacturing Cluster</label>
               <select {...register('clusterId')} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-charcoal-900 text-sm">

@@ -52,3 +52,13 @@
 ## 5. Static / Placeholder Check
 - No `Math.random()` fabricated predictions or fake bounding boxes exist in production handlers; `vision_service.py` explicitly labels OpenCV structural checks as `demonstration_opencv_heuristic`.
 - Ensure all dashboard charts (Gantt, Pareto, Cash Flow, Funnel, Network) compute directly from MongoDB records or clearly labelled isolated SimPy runs.
+
+## Follow-up audit and verification
+
+1. **Local test setup.** MongoDB was installed but no Windows service or listener on 27017 was present. The common default data directories checked were absent. The default test command now launches a temporary MongoDB instance and uses an isolated database name. An explicit MONGO_TEST_URI may point to a disposable test server.
+2. **Authorization.** Public registration can no longer create administrators. The outgoing AI credential is limited to FastAPI, Socket.IO rooms derive from the authenticated user, and quality submissions are checked against the tenant and artisan assignment. Invalid image signatures are rejected, and unexpected 5xx errors are redacted.
+3. **Inspection reporting.** Missing images and an offline AI service require human review. The optional YOLO branch must run a prediction before claiming a model result. No trained weights were available for end-to-end verification.
+4. **Verified.** Root npm test passed 15 tests. The Python virtual environment's python -m pytest tests -q passed 9 tests with 20 dependency warnings from LangSmith and native bindings. The frontend build succeeded. Local HTTP smoke checks verified authenticated backend-to-AI health, benchmark execution, CORS preflight, and unavailable-AI fallback. The live FastAPI public health returned 200 and rejected an invalid key with 401.
+5. **Production blockers.** The deployed frontend and backend domains and private Vercel settings were unavailable for verification. Configure the shared rotated key, production MongoDB URI, signing secret, frontend origin and frontend API URL before deployment. Tracked MongoDB backup files require review before publishing. npm audit --omit=dev reported 5 moderate backend advisories and 4 high plus 1 moderate frontend advisories. Socket.IO transport, React Router, scheduler, UUID and related transitive updates require compatibility review. Durable hosted uploads, real-time delivery and scheduling require appropriate Vercel-compatible services.
+
+See [Vercel deployment](docs/VERCEL_DEPLOYMENT.md) for project settings and rollout checks.

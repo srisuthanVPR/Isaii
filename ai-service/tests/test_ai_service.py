@@ -1,14 +1,35 @@
 import os
 import sys
+from secrets import token_hex
+
+import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from fastapi.testclient import TestClient
 from main import app
-from models.schemas import AI_SERVICE_API_KEY
 
 client = TestClient(app)
-HEADERS = {"X-AI-Service-Key": AI_SERVICE_API_KEY}
+TEST_KEY = token_hex(32)
+HEADERS = {"X-AI-Service-Key": TEST_KEY}
+
+
+@pytest.fixture(autouse=True)
+def configure_service_key(monkeypatch):
+    monkeypatch.setenv("AI_SERVICE_API_KEY", TEST_KEY)
+
+
+def test_protected_health_and_benchmarks():
+    assert client.get("/ai/health", headers=HEADERS).status_code == 200
+    assert client.get("/ai/health", headers={"X-AI-Service-Key": "invalid"}).status_code == 401
+    response = client.post("/ai/benchmarks/run", headers=HEADERS, json={"scenarios": []})
+    assert response.status_code == 200
+
+
+def test_auth_fails_closed_when_unconfigured(monkeypatch):
+    monkeypatch.delenv("AI_SERVICE_API_KEY", raising=False)
+    assert client.get("/health").status_code == 200
+    assert client.get("/ai/health", headers=HEADERS).status_code == 503
 
 
 def test_health():
@@ -116,6 +137,7 @@ def test_digital_twin_and_vision_and_voice_and_agents():
     qc = client.post("/ai/detect-defects", headers=HEADERS, json={"task_id": "t1"})
     assert qc.status_code == 200
     assert qc.json()["operating_mode"] == "demonstration_opencv_heuristic"
+    assert qc.json()["ai_status"] == "Review Required"
 
     voice = client.post(
         "/ai/process-voice",

@@ -11,7 +11,8 @@ const env = require('./config/env');
 const { connectDB, disconnectDB } = require('./config/db');
 const swaggerSpec = require('./config/swagger');
 const { sanitizeInput } = require('./middleware/sanitize');
-const { notFound, errorHandler } = require('./middleware/errorHandler');
+const { ApiError, notFound, errorHandler } = require('./middleware/errorHandler');
+const { authenticateSession } = require('./middleware/auth');
 const { initSocket } = require('./services/socketService');
 const { checkAiHealth } = require('./services/aiClient');
 const { startScheduledJobs, stopScheduledJobs } = require('./jobs/scheduler');
@@ -34,12 +35,22 @@ const io = new Server(server, {
   },
 });
 
+io.use(async (socket, next) => {
+  try {
+    const user = await authenticateSession(socket.handshake.auth?.token);
+    if (!user?.isActive) return next(new Error('Unauthorized'));
+    socket.data.user = user;
+    return next();
+  } catch {
+    return next(new Error('Unauthorized'));
+  }
+});
+
 io.on('connection', (socket) => {
-  socket.on('join', ({ userId, clusterId, role }) => {
-    if (userId) socket.join(`user:${userId}`);
-    if (clusterId) socket.join(`cluster:${clusterId}`);
-    if (role) socket.join(`role:${role}`);
-  });
+  const { _id, clusterId, role } = socket.data.user;
+  socket.join('user:' + _id);
+  if (clusterId) socket.join('cluster:' + clusterId);
+  socket.join('role:' + role);
 });
 
 initSocket(io);
@@ -60,6 +71,21 @@ app.use(
     legacyHeaders: false,
   })
 );
+
+if (env.isVercel) {
+  app.use('/api', async (_req, _res, next) => {
+    try {
+      if (!process.env.MONGO_URI && !process.env.MONGODB_URI) {
+        throw new Error('MongoDB connection string is not configured');
+      }
+      if (!env.jwtSecret) throw new Error('A strong production JWT_SECRET is required');
+      await connectDB();
+      next();
+    } catch {
+      next(new ApiError(503, 'Backend database or runtime configuration is unavailable'));
+    }
+  });
+}
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
@@ -99,14 +125,15 @@ const gracefulShutdown = async (signal) => {
 };
 
 const startServer = async () => {
+  if (!env.jwtSecret) throw new Error('Set a strong JWT_SECRET before starting the backend.');
   await connectDB();
 
   const aiStatus = await checkAiHealth();
-  if (aiStatus.online) {
+  if (aiStatus.authenticated) {
     console.log(`[AI Microservice] Connected at ${env.aiServiceUrl}`);
   } else {
     console.warn(
-      `[AI Microservice] Unavailable at ${env.aiServiceUrl} (${aiStatus.error}). Core ERP remains operational with safe fallback responses.`
+      `[AI Microservice] Unavailable at ${env.aiServiceUrl} (${aiStatus.authError || aiStatus.error || 'authentication unverified'}). Core ERP remains operational with safe fallback responses.`
     );
   }
 
@@ -158,4 +185,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, server, startServer };
+module.exports = Object.assign(app, { app, server, startServer });

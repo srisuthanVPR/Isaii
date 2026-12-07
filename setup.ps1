@@ -42,6 +42,32 @@ foreach ($p in $envPairs) {
     }
 }
 
+# Share one generated key between newly configured local services.
+$aiFiles = @('backend\.env', 'ai-service\.env')
+$aiKeyPattern = '(?m)^AI_SERVICE_API_KEY=([^\r\n]*)'
+$aiKeys = @($aiFiles | ForEach-Object {
+    [regex]::Match([IO.File]::ReadAllText((Resolve-Path $_)), $aiKeyPattern).Groups[1].Value.Trim()
+} | Where-Object { $_ -and $_ -notlike 'dev_only_ai_service_*' } | Select-Object -Unique)
+if ($aiKeys.Count -gt 1) {
+    Write-Warning 'Set the same local AI service key in backend/.env and ai-service/.env.'
+} else {
+    $aiKey = $aiKeys | Select-Object -First 1
+    if (!$aiKey) {
+        $aiKey = node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))"
+        if ($LASTEXITCODE -ne 0) { throw 'Local AI key generation failed' }
+    }
+    foreach ($aiFile in $aiFiles) {
+        $aiPath = Resolve-Path $aiFile
+        $aiContents = [IO.File]::ReadAllText($aiPath)
+        if ($aiContents -match $aiKeyPattern) {
+            $aiContents = [regex]::Replace($aiContents, $aiKeyPattern, { 'AI_SERVICE_API_KEY=' + $aiKey })
+        } else {
+            $aiContents = $aiContents.TrimEnd() + [Environment]::NewLine + 'AI_SERVICE_API_KEY=' + $aiKey + [Environment]::NewLine
+        }
+        [IO.File]::WriteAllText($aiPath, $aiContents)
+    }
+}
+
 # 4. Install Node.js dependencies
 Write-Host "Installing root concurrently runner..." -ForegroundColor Cyan
 npm.cmd install

@@ -22,7 +22,8 @@ let artisan1Token;
 let customer1Token;
 
 beforeAll(async () => {
-  const testUri = process.env.MONGO_TEST_URI || 'mongodb://127.0.0.1:27017/gramaforge_test';
+  const testUri = process.env.MONGO_TEST_URI;
+  if (!testUri) throw new Error('Run npm test to configure the isolated MongoDB instance.');
   await connectDB(testUri, { dbName: testDatabase });
   if (mongoose.connection.name !== testDatabase) throw new Error('Incorrect test database');
   await seedAll();
@@ -48,6 +49,35 @@ afterAll(async () => {
 });
 
 describe('GramaForge AI ERP End-to-End & Security Tests', () => {
+  test('Public registration and AI credentials cannot grant backend administrator access', async () => {
+    const signup = await request(app).post('/api/auth/register').send({
+      name: 'Unauthorised Admin',
+      email: 'unauthorised-admin@example.test',
+      password: 'Demo@123',
+      role: 'cluster_admin',
+    });
+    expect(signup.status).toBe(400);
+
+    const aiClientKey = require('../config/env').aiServiceApiKey;
+    const access = await request(app).get('/api/orders')
+      .set('X-AI-Service-Key', aiClientKey || 'not-a-session-token');
+    expect(access.status).toBe(401);
+  });
+
+  test('Quality inspections enforce cluster scope and image format', async () => {
+    const kanchi = await Cluster.findOne({ code: 'CL-KNC-02' }).lean();
+    const task = await require('../models').ProductionTask.findOne({ clusterId: kanchi._id }).lean();
+    const crossCluster = await request(app).post('/api/quality/inspect')
+      .set('Authorization', 'Bearer ' + erodeAdminToken)
+      .send({ taskId: String(task._id) });
+    expect(crossCluster.status).toBe(404);
+
+    const upload = await request(app).post('/api/quality/inspect')
+      .set('Authorization', 'Bearer ' + erodeAdminToken)
+      .attach('image', Buffer.from('test content'), { filename: 'inspection.png', contentType: 'image/png' });
+    expect(upload.status).toBe(400);
+  });
+
   test('1. Authentication & Role-Based Access Control', async () => {
     const unauth = await request(app).get('/api/orders');
     expect(unauth.status).toBe(401);
