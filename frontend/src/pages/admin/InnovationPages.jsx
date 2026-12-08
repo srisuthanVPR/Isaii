@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { Bot, CheckCircle2, Coins, Cpu, Download, GitBranch, Play, Recycle } from 'lucide-react';
 import api from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Card, Badge, Button } from '../../components/ui/Primitives';
 
@@ -239,20 +240,48 @@ export function CollaborationPage() {
 
 export function WasteToWealthPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isSuperAdmin = user.role === 'super_admin';
   const [data, setData] = useState({ materials: [], recommendations: [], summary: {} });
-  const [form, setForm] = useState({ materialType: 'cotton_scraps', name: 'Organic Cotton Cutting Scraps', quantityKg: 40, reusableKg: 35 });
+  const [clusters, setClusters] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({
+    clusterId: '', materialType: 'cotton_scraps', name: 'Organic Cotton Cutting Scraps', quantityKg: 40, reusableKg: 35,
+  });
 
-  const load = () => api.get('/waste').then((r) => setData(r.data.data || { materials: [], recommendations: [], summary: {} }));
+  const load = () => api.get('/waste')
+    .then((r) => setData(r.data.data))
+    .catch((err) => toast(err.response?.data?.message || 'Could not load waste records. Try refreshing the page.', 'error'));
+
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    api.get('/clusters').then((r) => setClusters(r.data.data))
+      .catch(() => toast('Could not load clusters. Try refreshing the page.', 'error'));
+  }, [isSuperAdmin]);
 
   const logWaste = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    const { clusterId, quantityKg, reusableKg, ...fields } = form;
+    if (Number(reusableKg) > Number(quantityKg)) {
+      toast('Reusable weight cannot exceed total waste weight.', 'error');
+      return;
+    }
+    setSaving(true);
     try {
-      await api.post('/waste', form);
-      toast('Waste logged & upcycling recommendations generated', 'success');
-      load();
-    } catch {
-      toast('Failed to record waste', 'error');
+      const { data: result } = await api.post('/waste', {
+        ...fields,
+        ...(isSuperAdmin ? { clusterId } : {}),
+        quantityKg: Number(quantityKg),
+        reusableKg: Number(reusableKg),
+      });
+      toast(result.message, 'success');
+      await load();
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not confirm the waste record. Refresh the list before retrying.', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -273,7 +302,16 @@ export function WasteToWealthPage() {
       </div>
 
       <Card>
-        <form onSubmit={logWaste} className="grid sm:grid-cols-5 gap-3 items-end">
+        <form onSubmit={logWaste} className="grid sm:grid-cols-3 gap-3 items-end">
+          {isSuperAdmin && (
+            <label className="block text-xs font-medium">
+              Cluster
+              <select required value={form.clusterId} onChange={(e) => setForm({ ...form, clusterId: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-charcoal-900 text-sm">
+                <option value="">Select a cluster</option>
+                {clusters.map((cluster) => <option key={cluster._id} value={cluster._id}>{cluster.name}</option>)}
+              </select>
+            </label>
+          )}
           <div>
             <label className="block text-xs font-medium mb-1">Material Type</label>
             <select value={form.materialType} onChange={(e) => setForm({ ...form, materialType: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-charcoal-900 text-sm">
@@ -282,19 +320,38 @@ export function WasteToWealthPage() {
               <option value="small_fabric_pieces">Small Fabric Pieces</option>
               <option value="coconut_coir">Coconut Coir</option>
               <option value="wood_scraps">Wood Scraps</option>
+              <option value="yarn_ends">Yarn Ends</option>
             </select>
           </div>
           <div className="sm:col-span-2">
             <label className="block text-xs font-medium mb-1">Description</label>
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-transparent text-sm" />
+            <input maxLength={200} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-transparent text-sm" />
           </div>
+          <label className="block text-xs font-medium">
+            Total waste (kg)
+            <input required type="number" min="0.001" step="any" value={form.quantityKg} onChange={(e) => setForm({ ...form, quantityKg: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-transparent text-sm" />
+          </label>
           <div>
             <label className="block text-xs font-medium mb-1">Reusable (kg)</label>
-            <input type="number" min={1} value={form.reusableKg} onChange={(e) => setForm({ ...form, reusableKg: Number(e.target.value), quantityKg: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-transparent text-sm" />
+            <input required type="number" min={0} step="any" max={form.quantityKg} value={form.reusableKg} onChange={(e) => setForm({ ...form, reusableKg: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-transparent text-sm" />
           </div>
-          <Button type="submit">Generate Products</Button>
+          <Button type="submit" disabled={saving}>{saving ? 'Recording?' : 'Record Waste'}</Button>
         </form>
       </Card>
+
+      {data.materials.length > 0 && (
+        <Card className="space-y-2">
+          <h2 className="text-sm font-semibold">Recent waste records</h2>
+          <div className="divide-y divide-slate-200 dark:divide-zinc-700">
+            {data.materials.slice(0, 5).map((material) => (
+              <div key={material._id} className="flex flex-wrap justify-between gap-2 py-2 text-xs">
+                <span className="font-medium">{material.name}</span>
+                <span>{material.reusableKg} kg reusable / {material.quantityKg} kg total</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       <div className="grid md:grid-cols-2 gap-4">
         {(data.recommendations || []).map((rec) => (
@@ -316,6 +373,17 @@ export function WasteToWealthPage() {
 
 export function DigitalTwinPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isSuperAdmin = user.role === 'super_admin';
+  const [clusters, setClusters] = useState([]);
+  const [clusterId, setClusterId] = useState('');
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    api.get('/clusters').then((r) => setClusters(r.data.data))
+      .catch(() => toast('Could not load clusters. Try refreshing the page.', 'error'));
+  }, [isSuperAdmin]);
   const [params, setParams] = useState({
     simulationName: 'Peak Festival Demand Stress Test',
     artisanCount: 12,
@@ -333,19 +401,23 @@ export function DigitalTwinPage() {
 
   const runSim = async (e) => {
     if (e) e.preventDefault();
+    if (running) return;
+    setRunning(true);
     try {
-      const res = await api.post('/simulation/digital-twin', params);
+      const res = await api.post('/simulation/digital-twin', { ...params, ...(isSuperAdmin ? { clusterId } : {}) });
       setLatest(res.data.data);
-      toast('SimPy Digital Twin completed', 'success');
-    } catch {
-      toast('Digital Twin simulation failed', 'error');
+      toast('Digital twin simulation completed.', 'success');
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not confirm the simulation. Refresh before retrying.', 'error');
+    } finally {
+      setRunning(false);
     }
   };
 
   useEffect(() => {
     api.get('/simulation/digital-twin').then((r) => {
       if (r.data.data?.length) setLatest(r.data.data[0]);
-    });
+    }).catch(() => toast('Could not load recent simulations.', 'error'));
   }, []);
 
   return (
@@ -358,6 +430,15 @@ export function DigitalTwinPage() {
       <div className="grid lg:grid-cols-3 gap-5">
         <Card>
           <form onSubmit={runSim} className="grid grid-cols-2 gap-3">
+            {isSuperAdmin && (
+              <label className="col-span-2 block text-xs font-medium">
+                Cluster
+                <select required value={clusterId} onChange={(e) => setClusterId(e.target.value)} className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-charcoal-900 text-sm">
+                  <option value="">Select a cluster</option>
+                  {clusters.map((cluster) => <option key={cluster._id} value={cluster._id}>{cluster.name}</option>)}
+                </select>
+              </label>
+            )}
             {[
               ['artisanCount', 'Artisans'],
               ['demandUnits', 'Demand Units'],
@@ -374,7 +455,7 @@ export function DigitalTwinPage() {
               </div>
             ))}
             <div className="col-span-2 pt-2">
-              <Button type="submit" className="w-full"><Play className="w-4 h-4" /> Run SimPy Simulation</Button>
+              <Button type="submit" disabled={running} className="w-full"><Play className="w-4 h-4" /> {running ? 'Running?' : 'Run Simulation'}</Button>
             </div>
           </form>
         </Card>

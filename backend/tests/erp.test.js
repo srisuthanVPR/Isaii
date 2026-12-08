@@ -1,7 +1,28 @@
+jest.mock('axios', () => {
+  const axios = jest.requireActual('axios');
+  return {
+    ...axios,
+    create(config) {
+      const httpAdapter = axios.getAdapter(axios.defaults.adapter);
+      return axios.create({
+        ...config,
+        adapter: (requestConfig) => {
+          if (process.env.RUN_LOCAL_AI_INTEGRATION === '1'
+            && /^http:\/\/127\.0\.0\.1:\d+$/.test(requestConfig.baseURL)
+            && requestConfig.url === '/ai/recommend-waste-products') {
+            return httpAdapter(requestConfig);
+          }
+          return Promise.reject(new axios.AxiosError('AI unavailable in isolated test', 'ECONNREFUSED'));
+        },
+      });
+    },
+  };
+});
+
 const { randomUUID } = require('node:crypto');
 const request = require('supertest');
 const mongoose = require('mongoose');
-const { app } = require('../server');
+const { app, io } = require('../server');
 const { connectDB, disconnectDB } = require('../config/db');
 const { seedAll } = require('../seeds/seedData');
 const {
@@ -42,10 +63,14 @@ beforeAll(async () => {
 }, 60000);
 
 afterAll(async () => {
-  if (mongoose.connection.readyState === 1 && mongoose.connection.name === testDatabase) {
-    await mongoose.connection.dropDatabase();
+  try {
+    await io.close();
+    if (mongoose.connection.readyState === 1 && mongoose.connection.name === testDatabase) {
+      await mongoose.connection.dropDatabase();
+    }
+  } finally {
+    await disconnectDB();
   }
-  await disconnectDB();
 });
 
 describe('GramaForge AI ERP End-to-End & Security Tests', () => {
@@ -62,6 +87,216 @@ describe('GramaForge AI ERP End-to-End & Security Tests', () => {
     const access = await request(app).get('/api/orders')
       .set('X-AI-Service-Key', aiClientKey || 'not-a-session-token');
     expect(access.status).toBe(401);
+  });
+
+  test('Waste recording validates references and weights and preserves a record when AI is unavailable', async () => {
+    const { WasteMaterial } = require('../models');
+    const env = require('../config/env');
+    const originalKey = env.aiServiceApiKey;
+    env.aiServiceApiKey = null;
+    try {
+      const erode = await Cluster.findOne({ code: 'CL-ERD-01' });
+      const kanchi = await Cluster.findOne({ code: 'CL-KNC-02' });
+      const otherOrder = await Order.findOne({ clusterId: kanchi._id });
+      const payload = { materialType: 'cotton_scraps', quantityKg: 4.5, reusableKg: 3.25 };
+      const post = (token, fields, query = '') => request(app).post('/api/waste' + query)
+        .set('Authorization', 'Bearer ' + token).send(fields);
+      const before = await WasteMaterial.countDocuments();
+      expect((await post(superAdminToken, payload)).body.message).toMatch(/select a cluster/i);
+      expect((await post(superAdminToken, { ...payload, clusterId: 'invalid' })).status).toBe(400);
+      expect((await post(superAdminToken, { ...payload, clusterId: String(new mongoose.Types.ObjectId()) })).status).toBe(404);
+      expect((await post(erodeAdminToken, { ...payload, materialType: undefined })).status).toBe(400);
+      expect((await post(erodeAdminToken, { ...payload, quantityKg: true })).status).toBe(400);
+      expect((await post(erodeAdminToken, { ...payload, reusableKg: 5 })).status).toBe(400);
+      expect((await post(erodeAdminToken, { ...payload, sourceOrderId: String(otherOrder._id) })).status).toBe(404);
+      expect((await post(erodeAdminToken, { ...payload, clusterId: String(kanchi._id) }, '?clusterId=' + erode.id)).status).toBe(403);
+      expect((await post(artisan1Token, payload)).status).toBe(403);
+      expect(await WasteMaterial.countDocuments()).toBe(before);
+
+      const saved = await post(superAdminToken, { ...payload, clusterId: erode.id });
+      expect(saved.status).toBe(201);
+      expect(saved.body.data).toMatchObject({
+        waste: { clusterId: erode.id, quantityKg: 4.5, reusableKg: 3.25 },
+        recommendations: [],
+        recommendationStatus: 'unavailable',
+      });
+      const zero = await post(erodeAdminToken, { ...payload, reusableKg: 0 });
+      expect(zero.status).toBe(201);
+      expect(zero.body.data.recommendationStatus).toBe('none');
+      expect(zero.body.data.waste.wasteCode).not.toBe(saved.body.data.waste.wasteCode);
+
+      await WasteMaterial.findByIdAndUpdate(saved.body.data.waste._id, { utilizedKg: 1 });
+      const list = await request(app).get('/api/waste').set('Authorization', 'Bearer ' + superAdminToken);
+      expect(list.status).toBe(200);
+      const availableKg = list.body.data.materials.filter((waste) => waste.status === 'available')
+        .reduce((sum, waste) => sum + Math.max(0, waste.reusableKg - waste.utilizedKg), 0);
+      expect(list.body.data.summary.totalAvailableWasteKg).toBeCloseTo(availableKg);
+      expect(list.body.data.materials.some((waste) => waste._id === saved.body.data.waste._id)).toBe(true);
+    } finally {
+      env.aiServiceApiKey = originalKey;
+    }
+  });
+
+  test('Quality photographs survive serverless requests and remain protected by report scope', async () => {
+    const env = require('../config/env');
+    const { ProductionTask } = require('../models');
+    const originalVercel = env.isVercel;
+    const originalKey = env.aiServiceApiKey;
+    env.isVercel = true;
+    env.aiServiceApiKey = null;
+    try {
+      const task = await ProductionTask.findOne({ artisanId: { $ne: null } });
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aAdkAAAAASUVORK5CYII=', 'base64');
+      const auth = 'Bearer ' + superAdminToken;
+      const inspect = await request(app).post('/api/quality/inspect').set('Authorization', auth)
+        .field('taskId', task.id).attach('image', png, { filename: 'inspection.png', contentType: 'image/png' });
+      expect(inspect.status).toBe(201);
+      const report = inspect.body.data.report;
+      expect(report.approvedUnits).toBe(0);
+      expect(report.inspectionImage).toBeUndefined();
+      expect((await request(app).get(report.imageUrl)).status).toBe(401);
+      expect((await request(app).get(report.imageUrl).set('Authorization', 'Bearer ' + customer1Token)).status).toBe(403);
+      const image = await request(app).get(report.imageUrl).set('Authorization', auth);
+      expect(image.status).toBe(200);
+      expect(image.body).toEqual(png);
+      const repairUrl = '/api/quality/' + report._id + '/post-repair';
+      const missing = await request(app).post(repairUrl).set('Authorization', auth).send({});
+      expect(missing.status).toBe(400);
+      const repair = await request(app).post(repairUrl).set('Authorization', auth)
+        .attach('image', png, { filename: 'repair.png', contentType: 'image/png' });
+      expect(repair.status).toBe(200);
+      expect(repair.body.data.report.repairImage).toBeUndefined();
+      const repaired = await request(app).get(repair.body.data.report.postRepairImageUrl).set('Authorization', auth);
+      expect(repaired.body).toEqual(png);
+    } finally {
+      env.isVercel = originalVercel;
+      env.aiServiceApiKey = originalKey;
+    }
+  });
+
+  test('Digital twin accepts an explicit cluster and never produces stock from zero materials', async () => {
+    const env = require('../config/env');
+    const originalKey = env.aiServiceApiKey;
+    env.aiServiceApiKey = null;
+    try {
+      const cluster = await Cluster.findOne();
+      const post = (fields) => request(app).post('/api/simulation/digital-twin')
+        .set('Authorization', 'Bearer ' + superAdminToken).send(fields);
+      expect((await post({})).status).toBe(400);
+      expect((await post({ clusterId: cluster.id, deliveryDeadlineDays: 0 })).status).toBe(400);
+      const result = await post({ clusterId: cluster.id, availableMaterialUnits: 0 });
+      expect(result.status).toBe(201);
+      expect(result.body.data.simulatedResult).toMatchObject({ expectedOutput: 0, deadlineRisk: 'High' });
+    } finally {
+      env.aiServiceApiKey = originalKey;
+    }
+  });
+
+  test('Dashboard and action centre enforce admin permissions and remain available to cluster admins', async () => {
+    for (const path of ['dashboard', 'action-centre']) {
+      const url = '/api/analytics/' + path;
+      expect((await request(app).get(url).set('Authorization', 'Bearer ' + customer1Token)).status).toBe(403);
+      expect((await request(app).get(url).set('Authorization', 'Bearer ' + erodeAdminToken)).status).toBe(200);
+    }
+  });
+
+  test('Quality reports use approved units and exclude repaired batches from first-pass yield', async () => {
+    const { QualityReport } = require('../models');
+    const cluster = await Cluster.findOne({ code: 'CL-ERD-01' });
+    const approved = await QualityReport.findOne({ clusterId: cluster._id, humanDecision: 'approved', postRepairImageUrl: '' });
+    expect(approved).not.toBeNull();
+    const auth = 'Bearer ' + erodeAdminToken;
+    const before = await request(app).get('/api/reports/summary').set('Authorization', auth);
+    expect(before.status).toBe(200);
+    const prior = before.body.data.qualitySummary;
+    expect(prior.passedUnits).toBeGreaterThan(0);
+    await QualityReport.findByIdAndUpdate(approved._id, { postRepairImageUrl: '/uploads/repaired-test.png' });
+    try {
+      const after = await request(app).get('/api/reports/summary').set('Authorization', auth);
+      expect(after.body.data.qualitySummary.passedUnits).toBe(prior.passedUnits);
+      expect(after.body.data.qualitySummary.firstPassYieldPercent).toBeLessThan(prior.firstPassYieldPercent);
+    } finally {
+      await QualityReport.findByIdAndUpdate(approved._id, { postRepairImageUrl: '' });
+    }
+  });
+
+  test('Procurement infers the material cluster and rejects cross-cluster or premature writes', async () => {
+    const { Supplier } = require('../models');
+    const kanchi = await Cluster.findOne({ code: 'CL-KNC-02' });
+    const material = await RawMaterial.findOne({ clusterId: kanchi._id });
+    const supplier = await Supplier.findOne();
+    const auth = 'Bearer ' + superAdminToken;
+    const created = await request(app).post('/api/procurement').set('Authorization', auth)
+      .send({ rawMaterialId: material.id, requestedQuantity: 5 });
+    expect(created.status).toBe(201);
+    expect(created.body.data.clusterId).toBe(kanchi.id);
+    const url = '/api/procurement/' + created.body.data._id;
+    expect((await request(app).post(url + '/quotations').set('Authorization', 'Bearer ' + erodeAdminToken)
+      .send({ supplierId: supplier.id, unitPrice: 20 })).status).toBe(404);
+    expect((await request(app).patch(url + '/delivery').set('Authorization', auth).send({ status: 'delivered' })).status).toBe(409);
+    const quote = await request(app).post(url + '/quotations').set('Authorization', auth)
+      .send({ supplierId: supplier.id, unitPrice: 20 });
+    expect(quote.status).toBe(201);
+    expect((await request(app).post('/api/procurement/quotations/' + quote.body.data._id + '/approve')
+      .set('Authorization', auth)).status).toBe(200);
+    for (let i = 0; i < 2; i += 1) {
+      expect((await request(app).patch(url + '/delivery').set('Authorization', auth).send({ status: 'delivered' })).status).toBe(200);
+    }
+    expect((await RawMaterial.findById(material.id)).stockQuantity).toBe(material.stockQuantity + 5);
+  });
+
+  test('Malformed JSON responses omit request contents', async () => {
+    const response = await request(app).post('/api/auth/login').type('json').send('{"sensitive_marker": x}');
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe('Request body contains invalid JSON');
+    expect(response.text).not.toContain('sensitive_marker');
+  });
+
+  test('Super admins can record movements and issue reservations using the selected resource ID', async () => {
+    const cluster = await Cluster.findOne({ code: 'CL-ERD-01' });
+    const material = await RawMaterial.findOne({ clusterId: cluster._id, stockQuantity: { $gte: 10 } });
+    const order = await Order.findOne({ clusterId: cluster._id });
+    const auth = 'Bearer ' + superAdminToken;
+    const move = await request(app).post('/api/inventory/movements').set('Authorization', auth)
+      .send({ rawMaterialId: material.id, type: 'stock_in', quantity: 3 });
+    expect(move.status).toBe(200);
+    const reserve = await request(app).post('/api/inventory/reserve').set('Authorization', auth)
+      .send({ clusterId: cluster.id, orderId: order.id, rawMaterialId: material.id, quantity: 2 });
+    expect(reserve.status).toBe(201);
+    const issue = await request(app).post('/api/inventory/issue').set('Authorization', auth)
+      .send({ reservationId: reserve.body.data._id, quantity: 1 });
+    expect(issue.status).toBe(200);
+  });
+
+  test('Agent execution records recommendations under cluster administrator scope', async () => {
+    const auth = 'Bearer ' + erodeAdminToken;
+    const denied = await request(app).post('/api/agents/execute').set('Authorization', 'Bearer ' + customer1Token).send({});
+    expect(denied.status).toBe(403);
+    const run = await request(app).post('/api/agents/execute').set('Authorization', auth).send({ triggerEvent: 'integration_review' });
+    expect(run.status).toBe(200);
+    expect(run.body.data.operatingMode).toBe('backend_rule_based_fallback');
+    expect(run.body.data.results.length).toBeGreaterThan(0);
+    const { AiRecommendation } = require('../models');
+    const cluster = await Cluster.findOne({ code: 'CL-ERD-01' });
+    expect(run.body.data.recommendations.length).toBeGreaterThan(0);
+    const recommendationIds = run.body.data.recommendations.map(({ _id }) => _id);
+    const persisted = await AiRecommendation.find({ _id: { $in: recommendationIds } });
+    expect(persisted).toHaveLength(recommendationIds.length);
+    expect(persisted.every((recommendation) => recommendation.clusterId.equals(cluster._id))).toBe(true);
+    const overview = await request(app).get('/api/agents').set('Authorization', auth);
+    expect(overview.status).toBe(200);
+    expect(overview.body.data.logs.some((log) => log.triggerEvent === 'integration_review')).toBe(true);
+  });
+
+  const liveAiTest = process.env.RUN_LOCAL_AI_INTEGRATION === '1' ? test : test.skip;
+  liveAiTest('Express records waste and persists recommendations returned by the authenticated FastAPI service', async () => {
+    const { WasteRecommendation } = require('../models');
+    const result = await request(app).post('/api/waste').set('Authorization', 'Bearer ' + erodeAdminToken)
+      .send({ materialType: 'wood_scraps', quantityKg: 1, reusableKg: 0.61 });
+    expect(result.status).toBe(201);
+    expect(result.body.data.recommendationSource).toBe('python_ai_microservice');
+    const saved = await WasteRecommendation.findOne({ wasteMaterialId: result.body.data.waste._id });
+    expect(saved).toMatchObject({ producibleQuantity: 2, wasteReductionKg: 0.5 });
   });
 
   test('Quality inspections enforce cluster scope and image format', async () => {

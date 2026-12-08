@@ -225,3 +225,51 @@ def test_repair_comparison_endpoint():
     )
     assert res.status_code == 200
     assert res.json()["ssim_score"] >= 0.99
+
+
+@pytest.mark.parametrize("reusable_kg", [0, 0.01])
+def test_waste_recommendations_require_enough_material(reusable_kg):
+    response = client.post(
+        "/ai/recommend-waste-products",
+        headers=HEADERS,
+        json={"material_type": "cotton_scraps", "reusable_kg": reusable_kg},
+    )
+    assert response.status_code == 200
+    assert response.json()["recommendations"] == []
+
+
+def test_waste_recommendations_report_material_actually_consumed():
+    response = client.post(
+        "/ai/recommend-waste-products",
+        headers=HEADERS,
+        json={"material_type": "wood_scraps", "reusable_kg": 0.61, "cluster_skills": ["Woodcraft"]},
+    )
+    assert response.status_code == 200
+    recommendation = response.json()["recommendations"][0]
+    assert recommendation["producible_quantity"] == 2
+    assert recommendation["waste_reduction_kg"] == 0.5
+    assert recommendation["matched_cluster_skills"] == ["Woodcraft"]
+
+
+@pytest.mark.parametrize(("path", "payload", "result_field"), [
+    ("optimize-production", {
+        "artisans": [{"artisan_id": "a1", "name": "Artisan", "skills": ["Weaving"]}],
+        "tasks": [{"task_id": "t1", "title": "Weave", "required_skill": "Weaving"}],
+    }, "assignments"),
+    ("predict-delivery", {"quantity": 100, "daily_capacity": 10}, "estimated_days"),
+    ("detect-anomalies", {"records": [{"amount": value} for value in [1, 1, 2, 100]]}, "anomalies"),
+    ("livelihood/allocate", {
+        "artisans": [{"artisan_id": "a1", "name": "Artisan", "skills": ["Weaving"]}],
+        "tasks": [{"task_id": "t1", "title": "Weave", "required_skill": "Weaving"}],
+    }, "assignments"),
+    ("circular-marketplace/match", {
+        "listing": {"source_cluster_id": "origin"},
+        "clusters": [{"cluster_id": "receiver", "name": "Receiving Cluster"}],
+    }, "matches"),
+])
+def test_remaining_ai_endpoint_contracts(path, payload, result_field):
+    url = "/ai/" + path
+    assert client.post(url, json=payload).status_code == 401
+    response = client.post(url, headers=HEADERS, json=payload)
+    assert response.status_code == 200
+    assert result_field in response.json()

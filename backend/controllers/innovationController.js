@@ -236,7 +236,9 @@ exports.listWaste = asyncHandler(async (req, res) => {
     materials,
     recommendations,
     summary: {
-      totalAvailableWasteKg: materials.reduce((s, m) => s + (m.reusableKg || 0), 0),
+      totalAvailableWasteKg: materials
+        .filter((m) => m.status === 'available')
+        .reduce((s, m) => s + Math.max(0, (m.reusableKg || 0) - (m.utilizedKg || 0)), 0),
       totalUtilizedKg: materials.reduce((s, m) => s + (m.utilizedKg || 0), 0),
       verifiedSavingsInr: verifiedSavings,
       estimatedPotentialIncomeInr: estimatedSavings,
@@ -245,55 +247,70 @@ exports.listWaste = asyncHandler(async (req, res) => {
 });
 
 exports.recordWasteAndRecommend = asyncHandler(async (req, res) => {
-  const clusterId = req.effectiveClusterId || req.body.clusterId;
-  const { materialType, name, quantityKg, reusableKg, qualityGrade = 'A' } = req.body;
+  const clusterId = req.effectiveClusterId;
+  if (!clusterId) throw new ApiError(400, 'Select a cluster before recording waste');
+  if (!/^[a-f0-9]{24}$/i.test(String(clusterId))) throw new ApiError(400, 'Invalid cluster identifier');
+
+  const { materialType, name, qualityGrade = 'A', sourceOrderId } = req.body;
+  if (!WasteMaterial.schema.path('materialType').enumValues.includes(materialType)) {
+    throw new ApiError(400, 'Select a supported waste material type');
+  }
+  if (name !== undefined && (typeof name !== 'string' || name.trim().length > 200)) {
+    throw new ApiError(400, 'Description must contain at most 200 characters');
+  }
+  if (!WasteMaterial.schema.path('qualityGrade').enumValues.includes(qualityGrade)) {
+    throw new ApiError(400, 'Quality grade must be A, B, or C');
+  }
+  const readWeight = (value) => {
+    if (typeof value === 'number' || (typeof value === 'string' && value.trim())) return Number(value);
+    return NaN;
+  };
+  const quantityKg = readWeight(req.body.quantityKg);
+  const reusableKg = req.body.reusableKg === undefined ? quantityKg * 0.85 : readWeight(req.body.reusableKg);
+  if (!Number.isFinite(quantityKg) || quantityKg <= 0) {
+    throw new ApiError(400, 'Total waste weight must be greater than zero');
+  }
+  if (!Number.isFinite(reusableKg) || reusableKg < 0 || reusableKg > quantityKg) {
+    throw new ApiError(400, 'Reusable weight must be between zero and the total waste weight');
+  }
+
+  if (!(await Cluster.exists({ _id: clusterId }))) throw new ApiError(404, 'Waste cluster was not found');
+  if (sourceOrderId != null) {
+    if (typeof sourceOrderId !== 'string' || !/^[a-f0-9]{24}$/i.test(sourceOrderId)) {
+      throw new ApiError(400, 'Invalid source order identifier');
+    }
+    if (!(await Order.exists({ _id: sourceOrderId, clusterId }))) {
+      throw new ApiError(404, 'Source order was not found in the selected cluster');
+    }
+  }
 
   const waste = await WasteMaterial.create({
     clusterId,
-    wasteCode: `WST-${Date.now().toString().slice(-6)}`,
+    wasteCode: 'WST-' + crypto.randomUUID(),
     materialType,
-    name: name || materialType.replace(/_/g, ' '),
-    quantityKg: Number(quantityKg),
-    reusableKg: Number(reusableKg ?? quantityKg * 0.85),
+    name: name?.trim() || materialType.replace(/_/g, ' '),
+    quantityKg,
+    reusableKg,
     qualityGrade,
+    sourceOrderId,
   });
 
-  const artisans = await Artisan.find({ clusterId }).select('skills').lean();
-  const clusterSkills = [...new Set(artisans.flatMap((a) => a.skills))];
+  let recommendations = [];
+  let recommendationSource = null;
+  let recommendationStatus = 'none';
+  let message = 'Waste recorded. No products could be made with the reusable material.';
+  if (reusableKg > 0) {
+    try {
+      const artisans = await Artisan.find({ clusterId }).select('skills').lean();
+      const clusterSkills = [...new Set(artisans.flatMap((a) => a.skills || []).filter((skill) => typeof skill === 'string'))];
+      const result = await callAiService('/ai/recommend-waste-products', {
+        material_type: materialType,
+        reusable_kg: reusableKg,
+        cluster_skills: clusterSkills,
+      });
 
-  const aiWaste = await callAiService(
-    '/ai/recommend-waste-products',
-    {
-      material_type: materialType,
-      reusable_kg: waste.reusableKg,
-      cluster_skills: clusterSkills,
-    },
-    async () => ({
-      recommendations: [
-        {
-          recommended_product:
-            materialType === 'cotton_scraps'
-              ? 'Upcycled Patchwork Tote Handbags'
-              : materialType === 'silk_scraps'
-              ? 'Silk Scrunchies & Hair Accessories'
-              : materialType === 'coconut_coir'
-              ? 'Biodegradable Coir Planter Pots'
-              : 'Artisan Patchwork Cushion Covers',
-          required_skills: ['Tailoring', 'Patchwork'],
-          producible_quantity: Math.max(5, Math.floor(waste.reusableKg * 4)),
-          estimated_manufacturing_cost: Math.round(waste.reusableKg * 140),
-          estimated_selling_price: Math.round(waste.reusableKg * 420),
-          potential_profit: Math.round(waste.reusableKg * 280),
-          waste_reduction_kg: waste.reusableKg,
-          rationale: 'Matched against cluster scrap inventory and available artisan craft skills.',
-        },
-      ],
-    })
-  );
-
-  const createdRecs = await Promise.all(
-    (aiWaste.recommendations || []).map((r) =>
-      WasteRecommendation.create({
+      if (!Array.isArray(result.recommendations)) throw new Error('Invalid waste recommendation response');
+      const pending = result.recommendations.map((r) => new WasteRecommendation({
         clusterId,
         wasteMaterialId: waste._id,
         recommendedProduct: r.recommended_product,
@@ -306,11 +323,21 @@ exports.recordWasteAndRecommend = asyncHandler(async (req, res) => {
         wasteReductionKg: r.waste_reduction_kg,
         savingsClassification: 'estimated',
         rationale: r.rationale,
-      })
-    )
-  );
+      }));
+      await Promise.all(pending.map((recommendation) => recommendation.validate()));
+      if (pending.length) {
+        recommendations = await WasteRecommendation.insertMany(pending);
+        recommendationSource = result.serviceSource;
+        recommendationStatus = 'generated';
+        message = 'Waste recorded and upcycling recommendations generated.';
+      }
+    } catch {
+      recommendationStatus = 'unavailable';
+      message = 'Waste recorded. Upcycling recommendations could not be completed.';
+    }
+  }
 
-  return sendSuccess(res, { waste, recommendations: createdRecs }, 'Waste logged & upcycling recommendations generated', 201);
+  return sendSuccess(res, { waste, recommendations, recommendationStatus, recommendationSource }, message, 201);
 });
 
 // ---- 3. Profit & Quotation Simulator ----
@@ -328,21 +355,32 @@ exports.listSimulations = asyncHandler(async (req, res) => {
 });
 
 exports.runDigitalTwin = asyncHandler(async (req, res) => {
-  const clusterId = req.effectiveClusterId || req.body.clusterId;
-  if (!clusterId) throw new ApiError(400, 'clusterId is required');
+  const clusterId = req.effectiveClusterId;
+  if (!clusterId) throw new ApiError(400, 'Select a cluster before running a simulation');
+  if (!/^[a-f0-9]{24}$/i.test(String(clusterId))) throw new ApiError(400, 'Invalid cluster identifier');
+  if (!(await Cluster.exists({ _id: clusterId }))) throw new ApiError(404, 'Simulation cluster was not found');
 
-  const params = {
-    artisanCount: Number(req.body.artisanCount || 10),
-    demandUnits: Number(req.body.demandUnits || 500),
-    availableMaterialUnits: Number(req.body.availableMaterialUnits || 600),
-    dailyCapacityPerArtisan: Number(req.body.dailyCapacityPerArtisan || 10),
-    machineAvailabilityPercent: Number(req.body.machineAvailabilityPercent ?? 95),
-    artisanAbsenceRatePercent: Number(req.body.artisanAbsenceRatePercent ?? 5),
-    delayProbabilityPercent: Number(req.body.delayProbabilityPercent ?? 5),
-    materialShortageUnits: Number(req.body.materialShortageUnits ?? 0),
-    defectRatePercent: Number(req.body.defectRatePercent ?? 3),
-    deliveryDeadlineDays: Number(req.body.deliveryDeadlineDays || 10),
+  const parameters = {
+    artisanCount: [10, 1, 10000, true],
+    demandUnits: [500, 1, 1000000, true],
+    availableMaterialUnits: [600, 0, 1000000, true],
+    dailyCapacityPerArtisan: [10, 1, 10000, true],
+    machineAvailabilityPercent: [95, 10, 100],
+    artisanAbsenceRatePercent: [5, 0, 80],
+    delayProbabilityPercent: [5, 0, 80],
+    materialShortageUnits: [0, 0, 1000000, true],
+    defectRatePercent: [3, 0, 50],
+    deliveryDeadlineDays: [10, 1, 366, true],
   };
+  const params = Object.fromEntries(Object.entries(parameters).map(([field, [defaultValue, min, max, integer]]) => {
+    const raw = req.body[field];
+    const value = raw === undefined ? defaultValue : Number(raw);
+    if ((raw !== undefined && typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim()))
+      || !Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value))) {
+      throw new ApiError(400, `${field} must be ${integer ? 'a whole number' : 'a number'} between ${min} and ${max}`);
+    }
+    return [field, value];
+  }));
 
   const aiTwin = await callAiService(
     '/ai/simulate-production',
@@ -364,13 +402,13 @@ exports.runDigitalTwin = asyncHandler(async (req, res) => {
       const effectiveYield = Math.max(0.5, 1 - params.defectRatePercent / 100);
       const netDaily = Math.max(1, dailyOut * effectiveYield);
       const usableMaterial = Math.max(0, params.availableMaterialUnits - params.materialShortageUnits);
-      const producible = Math.min(params.demandUnits, usableMaterial || params.demandUnits);
+      const producible = Math.min(params.demandUnits, usableMaterial);
       const estimatedDays = Math.ceil(producible / netDaily);
       const baselineDaily = Math.max(1, params.artisanCount * params.dailyCapacityPerArtisan);
       const baselineDays = Math.ceil(params.demandUnits / baselineDaily);
 
       const series = [];
-      for (let d = 1; d <= Math.max(estimatedDays, params.deliveryDeadlineDays); d += 1) {
+      for (let d = 1; d <= Math.min(366, Math.max(estimatedDays, params.deliveryDeadlineDays)); d += 1) {
         series.push({
           day: d,
           baselineCumulative: Math.min(params.demandUnits, Math.round(d * baselineDaily)),
@@ -397,7 +435,7 @@ exports.runDigitalTwin = asyncHandler(async (req, res) => {
           bottlenecks,
           material_requirements: params.demandUnits,
           estimated_expenses: Math.round(producible * 290),
-          deadline_risk: estimatedDays > params.deliveryDeadlineDays ? 'High' : 'Low',
+          deadline_risk: producible < params.demandUnits || estimatedDays > params.deliveryDeadlineDays ? 'High' : 'Low',
           expected_profit: Math.round(producible * 135),
           recommended_actions:
             bottlenecks.length > 0
@@ -421,7 +459,7 @@ exports.runDigitalTwin = asyncHandler(async (req, res) => {
       estimatedProfit: aiTwin.baseline_plan?.estimated_profit,
     },
     simulatedResult: {
-      estimatedCompletionDate: new Date(Date.now() + (aiTwin.simulated_result?.estimated_days || 7) * 86400000),
+      estimatedCompletionDate: new Date(Date.now() + (aiTwin.simulated_result?.estimated_days ?? 7) * 86400000),
       estimatedDays: aiTwin.simulated_result?.estimated_days,
       expectedOutput: aiTwin.simulated_result?.expected_output,
       bottlenecks: aiTwin.simulated_result?.bottlenecks || [],

@@ -37,6 +37,8 @@ const qualityReportSchema = new mongoose.Schema(
     manufacturingStage: { type: String, default: 'Finishing' },
     machineName: { type: String, default: '' },
     imageUrl: { type: String, required: true },
+    inspectionImage: { bytes: { type: Buffer, select: false }, contentType: String },
+    repairImage: { bytes: { type: Buffer, select: false }, contentType: String },
     postRepairImageUrl: { type: String, default: '' },
     ssimScore: { type: Number, default: null },
     ssimComparisonNote: { type: String, default: '' },

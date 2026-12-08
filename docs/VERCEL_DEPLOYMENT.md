@@ -13,7 +13,7 @@ Use three existing Vercel projects connected to this repository. Configure the v
 | Vite, frontend | VITE_API_URL | Actual HTTPS backend origin followed by /api |
 | Vite, frontend | VITE_SOCKET_URL | Optional dedicated Socket.IO server URL, if one is hosted separately |
 
-Use the FastAPI, Express, and Vite framework presets respectively. Vite uses npm run build and outputs dist. Enable access to source files outside the root directory for the Express and Vite projects if their install needs the existing file:.. package link. Preserve the existing MongoDB database. Supply credentials only in Vercel. Leave UPLOAD_DIR unset on Vercel so the backend uses the temporary directory.
+Use the FastAPI, Express, and Vite framework presets respectively. Vite uses npm run build and outputs dist. Enable access to source files outside the root directory for the Express and Vite projects if their install needs the existing file:.. package link. Preserve the existing MongoDB database. Supply credentials only in Vercel. New quality and repair photographs on Vercel are stored with the MongoDB quality report and served through authenticated API routes. The Vercel upload limit is 3 MiB per image to allow for base64 encoding on the AI request. Existing local upload links retain their existing paths.
 
 ## Deployment and verification
 
@@ -24,7 +24,7 @@ Use the FastAPI, Express, and Vite framework presets respectively. Vite uses npm
 5. Exercise a protected AI operation. A valid benchmark smoke request is POST /ai/benchmarks/run with Content-Type application/json and body {"scenarios":[]}. Supply the key directly through your API client secret storage. A backend operation that reports serviceSource should show python_ai_microservice when the Python call succeeds and backend_deterministic_fallback when its fallback runs.
 6. Open the deployed frontend, sign in and check that the browser sends /api/auth/login and /api/auth/me requests to the backend domain. Refresh a direct route such as /login to verify SPA routing.
 
-Vercel Functions do not provide a persistent Socket.IO server, in-process scheduler, or durable local uploads. The local startup command continues to run its scheduler and Socket.IO instance. Hosted real-time, scheduled, and durable-media workflows require dedicated services.
+Vercel Functions do not provide a persistent Socket.IO server, in-process scheduler, or durable local uploads. The local startup command continues to run its scheduler and Socket.IO instance. Hosted real-time and scheduled workflows require dedicated services.
 
 - [Vercel environment variables](https://vercel.com/docs/environment-variables)
 - [Express on Vercel](https://vercel.com/docs/frameworks/backend/express)

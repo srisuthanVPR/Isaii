@@ -115,9 +115,9 @@ export default function App() {
                 <Route path="attendance" element={<AttendanceAdminPage />} />
                 <Route path="payments" element={<PaymentsAdminPage />} />
                 <Route path="profit-simulator" element={<ProfitSimulatorPage />} />
-                <Route path="collaboration" element={<SwarmNetworkPage />} />
+                <Route path="collaboration" element={<CollaborationPage />} />
                 <Route path="waste" element={<WasteToWealthPage />} />
-                <Route path="digital-twin" element={<CrisisSimulatorPage />} />
+                <Route path="digital-twin" element={<DigitalTwinPage />} />
                 <Route path="agents" element={<AgentControlCentrePage />} />
                 <Route path="passports" element={<AdminPassportsPage />} />
                 <Route path="reports" element={<ReportsPage />} />

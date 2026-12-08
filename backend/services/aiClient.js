@@ -3,7 +3,7 @@ const env = require('../config/env');
 
 const aiHttp = axios.create({
   baseURL: env.aiServiceUrl,
-  timeout: 15000,
+  timeout: env.aiTimeoutMs,
   maxRedirects: 0,
 });
 
@@ -14,14 +14,17 @@ const authenticatedHeaders = () => {
 
 const describeFailure = (err) => {
   if (err.response?.status) return 'AI service returned HTTP ' + err.response.status;
-  if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT') return 'AI service request timed out';
+  if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT' || err.code === 'ERR_CANCELED') return 'AI service request timed out';
   if (err.message === 'AI_SERVICE_API_KEY is not configured') return err.message;
   return 'AI service could not be reached';
 };
 
 const callAiService = async (endpoint, payload, fallbackFn) => {
   try {
-    const response = await aiHttp.post(endpoint, payload, { headers: authenticatedHeaders() });
+    const response = await aiHttp.post(endpoint, payload, {
+      headers: authenticatedHeaders(),
+      signal: AbortSignal.timeout(env.aiTimeoutMs),
+    });
     return { ...response.data, serviceSource: 'python_ai_microservice' };
   } catch (err) {
     const message = describeFailure(err);
@@ -35,9 +38,10 @@ const callAiService = async (endpoint, payload, fallbackFn) => {
 };
 
 const checkAiHealth = async () => {
+  const timeout = 3000;
   let health;
   try {
-    const { data } = await aiHttp.get('/health', { timeout: 3000 });
+    const { data } = await aiHttp.get('/health', { timeout, signal: AbortSignal.timeout(timeout) });
     if (data?.service !== 'gramaforge-ai-service' || data.status !== 'ok') {
       return { online: false, authenticated: false, error: 'Unexpected AI health response' };
     }
@@ -47,7 +51,7 @@ const checkAiHealth = async () => {
   }
 
   try {
-    const { data } = await aiHttp.get('/ai/health', { timeout: 3000, headers: authenticatedHeaders() });
+    const { data } = await aiHttp.get('/ai/health', { timeout, signal: AbortSignal.timeout(timeout), headers: authenticatedHeaders() });
     const authenticated = data?.service === 'gramaforge-ai-service' && data.status === 'ok';
     return { ...health, online: true, authenticated };
   } catch (err) {

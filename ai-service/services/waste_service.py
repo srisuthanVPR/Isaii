@@ -78,7 +78,10 @@ def recommend_waste_products(material_type: str, reusable_kg: float, cluster_ski
     recommendations = []
 
     for item in catalog:
-        qty = max(1, int(reusable_kg / item["kg_per_unit"]))
+        qty = int(reusable_kg / item["kg_per_unit"])
+        if qty == 0:
+            continue
+        consumed_kg = round(qty * item["kg_per_unit"], 2)
         total_cost = round(qty * item["mfg_cost_per_unit"], 2)
         total_revenue = round(qty * item["selling_price_per_unit"], 2)
         profit = round(total_revenue - total_cost, 2)
@@ -93,9 +96,9 @@ def recommend_waste_products(material_type: str, reusable_kg: float, cluster_ski
                 "estimated_manufacturing_cost": total_cost,
                 "estimated_selling_price": total_revenue,
                 "potential_profit": profit,
-                "waste_reduction_kg": round(reusable_kg, 2),
+                "waste_reduction_kg": consumed_kg,
                 "savings_classification": "estimated",
-                "rationale": f"Uses {reusable_kg} kg {material_type.replace('_', ' ')} at {item['kg_per_unit']} kg/unit. Profit is estimated pending sales realization.",
+                "rationale": f"Uses {consumed_kg} kg {material_type.replace('_', ' ')} at {item['kg_per_unit']} kg/unit. Profit is estimated pending sales realization.",
             }
         )
 

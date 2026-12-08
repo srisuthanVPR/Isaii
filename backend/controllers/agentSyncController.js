@@ -646,7 +646,11 @@ exports.getReportsSummary = asyncHandler(async (req, res) => {
   const totalTargetUnits = tasks.reduce((s, t) => s + (t.targetQuantity || 0), 0);
   const totalCompletedUnits = tasks.reduce((s, t) => s + (t.completedQuantity || 0), 0);
   const inspectedUnits = quality.reduce((s, q) => s + (q.batchSize || 0), 0);
-  const passedUnits = quality.reduce((s, q) => s + (q.passedUnits || 0), 0);
+  const approvedInspections = quality.filter((q) => q.humanDecision === 'approved');
+  const passedUnits = approvedInspections.reduce((s, q) => s + (q.approvedUnits || 0), 0);
+  const firstPassUnits = approvedInspections
+    .filter((q) => !q.postRepairImageUrl)
+    .reduce((s, q) => s + (q.approvedUnits || 0), 0);
   const rejectedUnits = quality.reduce((s, q) => s + (q.rejectedUnits || 0), 0);
   const totalWasteKg = waste.reduce((s, w) => s + (w.quantityKg || 0), 0);
   const utilizedWasteKg = waste.reduce((s, w) => s + (w.utilizedKg || 0), 0);
@@ -682,7 +686,7 @@ exports.getReportsSummary = asyncHandler(async (req, res) => {
       inspectedUnits,
       passedUnits,
       rejectedUnits,
-      firstPassYieldPercent: inspectedUnits > 0 ? Math.round((passedUnits / inspectedUnits) * 1000) / 10 : 100,
+      firstPassYieldPercent: inspectedUnits > 0 ? Math.round((firstPassUnits / inspectedUnits) * 1000) / 10 : 100,
       avgQualityScore:
         quality.length > 0 ? Math.round((quality.reduce((s, q) => s + q.qualityScore, 0) / quality.length) * 10) / 10 : 100,
     },

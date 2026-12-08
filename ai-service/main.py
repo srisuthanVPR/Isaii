@@ -33,6 +33,7 @@ def health_check():
     return {
         "status": "ok",
         "service": "gramaforge-ai-service",
+        "revision": os.getenv("VERCEL_GIT_COMMIT_SHA"),
         "yolo_weights_configured": bool(os.getenv("YOLO_WEIGHTS_PATH")),
         "operating_mode": os.getenv("AI_EXECUTION_MODE", "hybrid_fallback"),
     }

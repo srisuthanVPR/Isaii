@@ -28,14 +28,15 @@ export function QualityInspectionAdminPage() {
   };
 
   const uploadPostRepair = async (id, file) => {
+    if (!file) return;
     const fd = new FormData();
-    if (file) fd.append('image', file);
+    fd.append('image', file);
     try {
       await api.post(`/quality/${id}/post-repair`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       toast('Post-repair photo submitted for final approval', 'success');
       load();
-    } catch {
-      toast('Post-repair upload failed', 'error');
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not upload the repair photo. Use a JPEG, PNG, or WebP up to 3 MB on the hosted app.', 'error');
     }
   };
 
@@ -114,7 +115,7 @@ export function QualityInspectionAdminPage() {
               {r.humanDecision === 'rework_required' && !r.postRepairImageUrl && (
                 <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-zinc-700 text-xs font-medium cursor-pointer hover:bg-stone-50">
                   <Upload className="w-3.5 h-3.5" /> Upload Post-Repair Photo
-                  <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadPostRepair(r._id, e.target.files?.[0])} />
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => uploadPostRepair(r._id, e.target.files?.[0])} />
                 </label>
               )}
             </div>

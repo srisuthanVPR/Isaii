@@ -251,7 +251,7 @@ export function ArtisanQualityUploadPage() {
       setResult(res.data.data);
       toast('Quality inspection submitted', 'success');
     } catch (err) {
-      toast(err.response?.data?.message || 'Upload failed', 'error');
+      toast(err.response?.data?.message || 'Could not upload the inspection photo. Use a JPEG, PNG, or WebP up to 3 MB on the hosted app.', 'error');
     }
   };
 
@@ -273,7 +273,7 @@ export function ArtisanQualityUploadPage() {
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Completed Textile Image</label>
-            <input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-xs" />
+            <input type="file" required accept="image/jpeg,image/png,image/webp" onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-xs" />
           </div>
           <Button type="submit"><Upload className="w-4 h-4" /> Run AI Quality Inspection</Button>
         </form>
@@ -294,6 +294,7 @@ export function ArtisanQualityUploadPage() {
 
 export function ArtisanEarningsPaymentsPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
   const [payments, setPayments] = useState([]);
   const load = () => api.get('/payments').then((r) => setPayments(r.data.data || []));
   useEffect(() => { load(); }, []);
@@ -301,9 +302,13 @@ export function ArtisanEarningsPaymentsPage() {
   const dispute = async (id) => {
     const reason = window.prompt('Describe the wage/unit discrepancy:');
     if (!reason) return;
-    await api.post(`/payments/${id}/dispute`, { disputeReason: reason });
-    toast('Payment dispute submitted', 'warning');
-    load();
+    try {
+      await api.post(`/payments/${id}/dispute`, { disputeReason: reason });
+      toast('Payment dispute submitted', 'warning');
+      load();
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not confirm the payment dispute. Refresh before retrying.', 'error');
+    }
   };
 
   return (
@@ -321,7 +326,7 @@ export function ArtisanEarningsPaymentsPage() {
               <Button size="sm" variant="outline" onClick={() => exportPayslipPdf(p)}>
                 <Download className="w-3.5 h-3.5" /> Payslip PDF
               </Button>
-              {p.status !== 'disputed' && (
+              {user.role === 'artisan' && p.status !== 'disputed' && (
                 <Button size="sm" variant="outline" onClick={() => dispute(p._id)}>Dispute</Button>
               )}
             </div>

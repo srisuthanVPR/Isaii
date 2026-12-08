@@ -1,3 +1,4 @@
+const { randomUUID } = require('node:crypto');
 const {
   RawMaterial,
   InventoryTransaction,
@@ -48,8 +49,9 @@ exports.createMaterial = asyncHandler(async (req, res) => {
 });
 
 exports.moveStock = asyncHandler(async (req, res) => {
-  const clusterId = req.effectiveClusterId || req.body.clusterId;
-  if (!clusterId) throw new ApiError(400, 'clusterId is required');
+  const clusterId = req.effectiveClusterId
+    || (await RawMaterial.findById(req.body.rawMaterialId).select('clusterId').lean())?.clusterId;
+  if (!clusterId) throw new ApiError(404, 'Raw material was not found');
 
   const result = await recordStockMovement({
     clusterId,
@@ -101,7 +103,9 @@ exports.reserveMaterial = asyncHandler(async (req, res) => {
 });
 
 exports.issueMaterial = asyncHandler(async (req, res) => {
-  const clusterId = req.effectiveClusterId || req.body.clusterId;
+  const clusterId = req.effectiveClusterId
+    || (await MaterialReservation.findById(req.body.reservationId).select('clusterId').lean())?.clusterId;
+  if (!clusterId) throw new ApiError(404, 'Material reservation was not found');
   const issued = await issueReservedMaterial({
     clusterId,
     reservationId: req.body.reservationId,
@@ -173,7 +177,13 @@ exports.forecastInventory = asyncHandler(async (req, res) => {
 // ---- Procurement & Quotations ----
 exports.listProcurementRequests = asyncHandler(async (req, res) => {
   const filter = {};
-  if (req.user.role !== 'supplier' && req.effectiveClusterId) {
+  if (req.user.role === 'supplier') {
+    if (!req.supplierProfile) throw new ApiError(403, 'Supplier profile required');
+    filter.$or = [
+      { status: { $in: ['open', 'quoted'] } },
+      { selectedSupplierId: req.supplierProfile._id },
+    ];
+  } else if (req.effectiveClusterId) {
     filter.clusterId = req.effectiveClusterId;
   }
   if (req.query.status) filter.status = req.query.status;
@@ -187,6 +197,7 @@ exports.listProcurementRequests = asyncHandler(async (req, res) => {
 
   const quotes = await SupplierQuotation.find({
     procurementRequestId: { $in: requests.map((r) => r._id) },
+    ...(req.user.role === 'supplier' && { supplierId: req.supplierProfile._id }),
   })
     .populate('supplierId', 'name rating location')
     .lean();
@@ -200,13 +211,13 @@ exports.listProcurementRequests = asyncHandler(async (req, res) => {
 });
 
 exports.createProcurementRequest = asyncHandler(async (req, res) => {
-  const clusterId = req.effectiveClusterId || req.body.clusterId;
-  const material = await RawMaterial.findOne({ _id: req.body.rawMaterialId, clusterId }).lean();
+  const scope = req.effectiveClusterId ? { clusterId: req.effectiveClusterId } : {};
+  const material = await RawMaterial.findOne({ _id: req.body.rawMaterialId, ...scope }).lean();
   if (!material) throw new ApiError(404, 'Raw material not found in cluster');
 
   const pr = await ProcurementRequest.create({
-    requestNumber: `PR-${Date.now().toString().slice(-6)}`,
-    clusterId,
+    requestNumber: `PR-${randomUUID()}`,
+    clusterId: material.clusterId,
     rawMaterialId: material._id,
     materialName: material.name,
     requestedQuantity: req.body.requestedQuantity,
@@ -228,17 +239,27 @@ exports.createProcurementRequest = asyncHandler(async (req, res) => {
 });
 
 exports.submitQuotation = asyncHandler(async (req, res) => {
-  const pr = await ProcurementRequest.findById(req.params.id);
+  const scope = req.user.role !== 'supplier' && req.effectiveClusterId ? { clusterId: req.effectiveClusterId } : {};
+  const pr = await ProcurementRequest.findOne({ _id: req.params.id, ...scope });
   if (!pr) throw new ApiError(404, 'Procurement request not found');
 
+  if (!['open', 'quoted'].includes(pr.status)) throw new ApiError(409, 'This request is closed to quotations');
   let supplierId = req.body.supplierId;
   if (req.user.role === 'supplier') {
     if (!req.supplierProfile) throw new ApiError(400, 'Supplier profile missing');
     supplierId = req.supplierProfile._id;
   }
-  if (!supplierId) throw new ApiError(400, 'supplierId is required');
+  if (!supplierId) throw new ApiError(400, 'Select a supplier');
+  if (!(await Supplier.exists({ _id: supplierId }))) throw new ApiError(404, 'Supplier was not found');
 
   const unitPrice = Number(req.body.unitPrice);
+  const deliveryDays = Number(req.body.deliveryDays ?? 3);
+  if (req.body.unitPrice == null || req.body.unitPrice === '' || !Number.isFinite(unitPrice) || unitPrice < 0) {
+    throw new ApiError(400, 'Unit price must be a nonnegative number');
+  }
+  if (!Number.isSafeInteger(deliveryDays) || deliveryDays < 1 || deliveryDays > 365) {
+    throw new ApiError(400, 'Delivery days must be a whole number between 1 and 365');
+  }
   const totalPrice = Math.round(unitPrice * pr.requestedQuantity * 100) / 100;
 
   const quote = await SupplierQuotation.create({
@@ -247,7 +268,7 @@ exports.submitQuotation = asyncHandler(async (req, res) => {
     supplierId,
     unitPrice,
     totalPrice,
-    deliveryDays: Number(req.body.deliveryDays || 3),
+    deliveryDays,
     notes: req.body.notes || '',
   });
 
@@ -270,6 +291,11 @@ exports.approveQuotation = asyncHandler(async (req, res) => {
     throw new ApiError(403, 'Cross-cluster procurement approval forbidden');
   }
 
+  if (quote.status === 'accepted' && String(pr.selectedSupplierId) === String(quote.supplierId)) {
+    return sendSuccess(res, { procurement: pr, quotation: quote }, 'Quotation already approved');
+  }
+  if (!['open', 'quoted'].includes(pr.status)) throw new ApiError(409, 'This request already has a procurement decision');
+
   await SupplierQuotation.updateMany(
     { procurementRequestId: pr._id },
     { $set: { status: 'rejected' } }
@@ -289,16 +315,24 @@ exports.approveQuotation = asyncHandler(async (req, res) => {
 
 exports.updateDeliveryStatus = asyncHandler(async (req, res) => {
   const { status, deliveryStatusNote = '' } = req.body;
-  const pr = await ProcurementRequest.findById(req.params.id);
+  const scope = req.user.role !== 'supplier' && req.effectiveClusterId ? { clusterId: req.effectiveClusterId } : {};
+  const pr = await ProcurementRequest.findOne({ _id: req.params.id, ...scope });
   if (!pr) throw new ApiError(404, 'Procurement request not found');
 
   if (!['ordered', 'in_transit', 'delivered'].includes(status)) {
     throw new ApiError(400, 'Invalid delivery status');
   }
 
-  pr.status = status;
-  pr.deliveryStatusNote = deliveryStatusNote;
-  await pr.save();
+  if (req.user.role === 'supplier' && (!req.supplierProfile || String(pr.selectedSupplierId) !== String(req.supplierProfile._id))) {
+    throw new ApiError(403, 'Only the selected supplier can update this delivery');
+  }
+  if (pr.status === 'delivered' && status === 'delivered') return sendSuccess(res, pr, 'Delivery already recorded');
+  const allowedFrom = {
+    ordered: ['approved', 'ordered'],
+    in_transit: ['approved', 'ordered', 'in_transit'],
+    delivered: ['approved', 'ordered', 'in_transit'],
+  };
+  if (!allowedFrom[status].includes(pr.status)) throw new ApiError(409, 'This delivery status change is unavailable');
 
   if (status === 'delivered') {
     await recordStockMovement({
@@ -312,6 +346,10 @@ exports.updateDeliveryStatus = asyncHandler(async (req, res) => {
       performedBy: req.user._id,
     });
   }
+
+  pr.status = status;
+  pr.deliveryStatusNote = deliveryStatusNote;
+  await pr.save();
 
   return sendSuccess(res, pr, `Procurement delivery updated to ${status}`);
 });

@@ -77,31 +77,33 @@ export function LoginPage() {
         </p>
       </Card>
 
-      <Card className="p-6 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold text-sm">Development Demo Accounts</h2>
-          <Badge variant="amber">Dev Only</Badge>
-        </div>
-        <p className="text-xs text-slate-500 dark:text-zinc-400">
-          Click any seeded role below to autofill credentials (password: <code>Demo@123</code>).
-        </p>
-        <div className="space-y-2">
-          {DEMO_ACCOUNTS.map((acc) => (
-            <button
-              key={acc.email}
-              type="button"
-              onClick={() => {
-                setValue('email', acc.email);
-                setValue('password', acc.pass);
-              }}
-              className="w-full text-left px-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 hover:border-emerald-500 text-xs flex items-center justify-between"
-            >
-              <span className="font-semibold">{acc.role}</span>
-              <span className="text-slate-500">{acc.email}</span>
-            </button>
-          ))}
-        </div>
-      </Card>
+      {import.meta.env.DEV && (
+        <Card className="p-6 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold text-sm">Development Demo Accounts</h2>
+            <Badge variant="amber">Dev Only</Badge>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            Click any seeded role below to autofill credentials (password: <code>Demo@123</code>).
+          </p>
+          <div className="space-y-2">
+            {DEMO_ACCOUNTS.map((acc) => (
+              <button
+                key={acc.email}
+                type="button"
+                onClick={() => {
+                  setValue('email', acc.email);
+                  setValue('password', acc.pass);
+                }}
+                className="w-full text-left px-3 py-2 rounded-lg border border-slate-200 dark:border-zinc-800 hover:border-emerald-500 text-xs flex items-center justify-between"
+              >
+                <span className="font-semibold">{acc.role}</span>
+                <span className="text-slate-500">{acc.email}</span>
+              </button>
+            ))}
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

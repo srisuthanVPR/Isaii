@@ -78,13 +78,17 @@ export function SupplierRequestsDeliveriesPage() {
   useEffect(() => { load(); }, []);
 
   const submitQuote = async (prId) => {
-    const unitPrice = Number(quotePrice[prId] || 250);
+    const unitPrice = Number(quotePrice[prId]);
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+      toast('Enter a nonnegative unit price.', 'error');
+      return;
+    }
     try {
       await api.post(`/procurement/${prId}/quotations`, { unitPrice, deliveryDays: 3 });
       toast('Quotation submitted', 'success');
       load();
-    } catch {
-      toast('Quotation failed', 'error');
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not submit the quotation. Refresh before retrying.', 'error');
     }
   };
 
@@ -93,8 +97,8 @@ export function SupplierRequestsDeliveriesPage() {
       await api.patch(`/procurement/${prId}/delivery`, { status });
       toast(`Delivery status updated to ${status}`, 'success');
       load();
-    } catch {
-      toast('Update failed', 'error');
+    } catch (err) {
+      toast(err.response?.data?.message || 'Could not confirm the delivery update. Refresh before retrying.', 'error');
     }
   };
 

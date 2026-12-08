@@ -9,6 +9,7 @@ router.get('/health', async (_req, res) => {
     success: true,
     status: dbConnected ? 'healthy' : 'degraded',
     service: 'gramaforge-backend',
+    revision: process.env.VERCEL_GIT_COMMIT_SHA || null,
     mongodb: dbConnected ? 'connected' : 'disconnected',
     aiService: {
       ...ai,

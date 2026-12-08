@@ -185,4 +185,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = Object.assign(app, { app, server, startServer });
+module.exports = Object.assign(app, { app, server, io, startServer });

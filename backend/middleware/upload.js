@@ -22,7 +22,7 @@ const parseImage = multer({
     }
     return callback(null, true);
   },
-  limits: { fileSize: env.maxUploadSizeMb * 1024 * 1024 },
+  limits: { fileSize: Math.min(env.maxUploadSizeMb, env.isVercel ? 3 : Infinity) * 1024 * 1024 },
 }).single('image');
 
 const storeImage = asyncHandler(async (req, _res, next) => {
@@ -30,11 +30,13 @@ const storeImage = asyncHandler(async (req, _res, next) => {
     const { ext, matches } = images[req.file.mimetype];
     if (!matches(req.file.buffer)) throw new ApiError(400, 'Image contents do not match the declared format');
 
+    if (env.isVercel) return next();
+
     await fs.promises.mkdir(env.uploadDir, { recursive: true });
     const filename = randomUUID() + ext;
     const filePath = path.join(env.uploadDir, filename);
     await fs.promises.writeFile(filePath, req.file.buffer, { flag: 'wx' });
-    req.file = { filename, path: filePath };
+    req.file = { ...req.file, filename, path: filePath };
   }
   next();
 });

@@ -82,7 +82,10 @@ function getNavGroups(role, t) {
           { to: '/admin/production', label: t.nav.production, icon: Factory },
           { to: '/admin/kanban', label: t.nav.workOrders, icon: Kanban },
           { to: '/admin/quality', label: t.nav.quality, icon: ShieldCheck },
-          { to: '/admin/collaboration', label: 'Cluster Network', icon: Network },
+          { to: '/admin/collaboration', label: t.nav.collaboration, icon: Handshake },
+          { to: '/admin/swarm-network', label: 'Cluster Network', icon: Network },
+          { to: '/admin/digital-twin', label: 'Digital Twin', icon: Factory },
+          { to: '/admin/crisis-simulator', label: 'Crisis Simulator', icon: Zap },
         ],
       },
       {

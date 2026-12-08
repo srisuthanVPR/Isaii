@@ -8,7 +8,7 @@ class ApiError extends Error {
 }
 
 const notFound = (req, res, next) => {
-  next(new ApiError(404, `Route not found: ${req.originalUrl}`));
+  next(new ApiError(404, 'API route not found'));
 };
 
 const errorHandler = (err, req, res, _next) => {
@@ -16,7 +16,13 @@ const errorHandler = (err, req, res, _next) => {
   let message = err.message || 'Internal Server Error';
   let details = err.details || null;
 
-  if (err.name === 'ValidationError') {
+  if (err.type === 'entity.parse.failed') {
+    statusCode = 400;
+    message = 'Request body contains invalid JSON';
+  } else if (err.type === 'entity.too.large') {
+    statusCode = 413;
+    message = 'Request body exceeds the size limit';
+  } else if (err.name === 'ValidationError') {
     statusCode = 400;
     message = 'Validation failed';
     details = Object.values(err.errors).map((e) => ({ field: e.path, message: e.message }));
@@ -28,8 +34,8 @@ const errorHandler = (err, req, res, _next) => {
     statusCode = 400;
     message = `Invalid identifier for ${err.path}`;
   } else if (err.name === 'MulterError') {
-    statusCode = 400;
-    message = err.message;
+    statusCode = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    message = err.code === 'LIMIT_FILE_SIZE' ? 'Image exceeds the upload size limit' : 'Invalid image upload';
   }
 
   if (statusCode >= 500) {

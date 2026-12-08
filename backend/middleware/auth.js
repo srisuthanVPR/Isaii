@@ -66,7 +66,7 @@ const enforceClusterScope = (req, res, next) => {
   if (!req.user) return next(new ApiError(401, 'Authentication required'));
 
   if (req.user.role === 'super_admin') {
-    req.effectiveClusterId = req.query.clusterId || req.body.clusterId || req.user.clusterId || null;
+    req.effectiveClusterId = req.query.clusterId || req.body?.clusterId || req.user.clusterId || null;
     return next();
   }
 
@@ -74,8 +74,8 @@ const enforceClusterScope = (req, res, next) => {
     if (!req.user.clusterId) {
       return next(new ApiError(403, 'User is not assigned to any cluster'));
     }
-    const requestedClusterId = req.query.clusterId || req.body?.clusterId || req.params?.clusterId;
-    if (requestedClusterId && String(requestedClusterId) !== String(req.user.clusterId)) {
+    const requestedIds = [req.query.clusterId, req.body?.clusterId, req.params?.clusterId];
+    if (requestedIds.some((id) => id && String(id) !== String(req.user.clusterId))) {
       return next(new ApiError(403, 'Cross-cluster data access is prohibited'));
     }
     req.effectiveClusterId = req.user.clusterId;

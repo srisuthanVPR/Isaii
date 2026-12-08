@@ -1,4 +1,8 @@
-const fs = require('fs');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { Types } = require('mongoose');
+const env = require('../config/env');
 const {
   QualityReport,
   ProductionTask,
@@ -41,7 +45,7 @@ exports.inspectProductImage = asyncHandler(async (req, res) => {
 
   if (idempotencyKey) {
     const dup = await QualityReport.findOne({ ...qualityScope(req), idempotencyKey }).lean();
-    if (dup) return sendSuccess(res, dup, 'Duplicate quality submission skipped (idempotent)');
+    if (dup) return sendSuccess(res, { report: dup, aiMeta: null }, 'Inspection already submitted');
   }
 
   const task = await ProductionTask.findOne({ ...qualityScope(req), _id: taskId }).lean();
@@ -50,26 +54,23 @@ exports.inspectProductImage = asyncHandler(async (req, res) => {
   const artisanId = req.artisanProfile?._id || task.artisanId || req.body.artisanId;
   if (!artisanId) throw new ApiError(400, 'artisanId is required');
 
-  let imageUrl = providedImageUrl || '';
-  let imageBase64 = '';
-  if (req.file) {
-    imageUrl = `/uploads/${req.file.filename}`;
-    try {
-      imageBase64 = fs.readFileSync(req.file.path, { encoding: 'base64' });
-    } catch (_err) {
-      imageBase64 = '';
-    }
-  }
-  if (!imageUrl) {
-    imageUrl = '/uploads/sample-fabric-inspection.png';
-  }
+  const qty = Number(batchSize);
+  if (!Number.isSafeInteger(qty) || qty < 1) throw new ApiError(400, 'Batch size must be a positive whole number');
+
+  const reportId = new Types.ObjectId();
+  const storedImage = req.file && !req.file.filename
+    ? { bytes: req.file.buffer, contentType: req.file.mimetype }
+    : undefined;
+  const imageUrl = storedImage
+    ? `/api/quality/${reportId}/images/inspection`
+    : req.file ? `/uploads/${req.file.filename}` : providedImageUrl || '/uploads/sample-fabric-inspection.png';
 
   const aiInspection = await callAiService(
     '/ai/detect-defects',
     {
       task_id: String(task._id),
       image_url: imageUrl,
-      image_base64: imageBase64 || null,
+      image_base64: req.file?.buffer.toString('base64') || null,
     },
     async () => ({
       operating_mode: 'demonstration_opencv_heuristic',
@@ -81,13 +82,13 @@ exports.inspectProductImage = asyncHandler(async (req, res) => {
     })
   );
 
-  const qty = Math.max(1, Number(batchSize));
   const aiStatus = aiInspection.ai_status || 'Review Required';
-  const approvedUnits = aiStatus === 'Fail' ? 0 : qty;
+  const approvedUnits = aiStatus === 'Pass' ? qty : 0;
   const rejectedUnits = aiStatus === 'Fail' ? qty : 0;
 
   const report = await QualityReport.create({
-    reportNumber: `QC-${Date.now().toString().slice(-6)}`,
+    _id: reportId,
+    reportNumber: `QC-${randomUUID()}`,
     clusterId: task.clusterId,
     taskId: task._id,
     orderId: task.orderId,
@@ -97,6 +98,7 @@ exports.inspectProductImage = asyncHandler(async (req, res) => {
     manufacturingStage: req.body.manufacturingStage || task.manufacturingStage || 'Finishing',
     machineName: req.body.machineName || task.machineName || 'Loom / Inspection Table',
     imageUrl,
+    inspectionImage: storedImage,
     batchSize: qty,
     approvedUnits,
     rejectedUnits,
@@ -105,7 +107,7 @@ exports.inspectProductImage = asyncHandler(async (req, res) => {
     operatingMode: aiInspection.operating_mode || 'demonstration_opencv_heuristic',
     defects: aiInspection.defects || [],
     recommendedAction: aiInspection.recommended_action || 'Human inspection recommended.',
-    humanDecision: aiStatus === 'Pass' ? 'pending' : 'pending',
+    humanDecision: 'pending',
     idempotencyKey: idempotencyKey || undefined,
   });
 
@@ -122,7 +124,9 @@ exports.inspectProductImage = asyncHandler(async (req, res) => {
     });
   }
 
-  return sendSuccess(res, { report, aiMeta: aiInspection }, 'Quality inspection submitted for review', 201);
+  const publicReport = report.toObject();
+  delete publicReport.inspectionImage;
+  return sendSuccess(res, { report: publicReport, aiMeta: aiInspection }, 'Quality inspection submitted for review', 201);
 });
 
 exports.reviewQualityReport = asyncHandler(async (req, res) => {
@@ -195,33 +199,34 @@ exports.reviewQualityReport = asyncHandler(async (req, res) => {
   return sendSuccess(res, { report, reworkTask }, `Quality report marked ${humanDecision}`);
 });
 
+exports.getInspectionImage = asyncHandler(async (req, res) => {
+  const field = { inspection: 'inspectionImage', repair: 'repairImage' }[req.params.stage];
+  if (!['inspectionImage', 'repairImage'].includes(field)) throw new ApiError(404, 'Inspection photograph not found');
+  const report = await QualityReport.findOne({ ...qualityScope(req), _id: req.params.id })
+    .select(`+${field}.bytes`);
+  const image = report?.get(field);
+  if (!image?.bytes) throw new ApiError(404, 'Inspection photograph not found');
+  return res.set('Cache-Control', 'private, no-store').type(image.contentType).send(image.bytes);
+});
+
 exports.submitPostRepairInspection = asyncHandler(async (req, res) => {
-  const report = await QualityReport.findOne({ ...qualityScope(req), _id: req.params.id });
+  const report = await QualityReport.findOne({ ...qualityScope(req), _id: req.params.id })
+    .select('+inspectionImage.bytes');
   if (!report) throw new ApiError(404, 'Quality report not found');
+  if (!req.file && !req.body?.postRepairImageUrl) throw new ApiError(400, 'Attach a post-repair photograph');
 
-  let postImageUrl = req.body.postRepairImageUrl || '/uploads/sample-fabric-repaired.png';
-  let postBase64 = '';
-  if (req.file) {
-    postImageUrl = `/uploads/${req.file.filename}`;
-    try {
-      postBase64 = fs.readFileSync(req.file.path, { encoding: 'base64' });
-    } catch (_e) {
-      postBase64 = '';
-    }
-  }
+  const storedImage = req.file && !req.file.filename
+    ? { bytes: req.file.buffer, contentType: req.file.mimetype }
+    : undefined;
+  const postImageUrl = storedImage
+    ? `/api/quality/${report.id}/images/repair`
+    : req.file ? `/uploads/${req.file.filename}` : req.body.postRepairImageUrl;
+  const postBase64 = req.file?.buffer.toString('base64');
 
-  let preBase64 = '';
-  if (report.imageUrl && report.imageUrl.startsWith('/uploads/')) {
-    const path = require('path');
-    const env = require('../config/env');
+  let preBase64 = report.inspectionImage?.bytes?.toString('base64');
+  if (!preBase64 && report.imageUrl?.startsWith('/uploads/')) {
     const prePath = path.join(env.uploadDir, path.basename(report.imageUrl));
-    if (fs.existsSync(prePath)) {
-      try {
-        preBase64 = fs.readFileSync(prePath, { encoding: 'base64' });
-      } catch (_e) {
-        preBase64 = '';
-      }
-    }
+    preBase64 = await fs.readFile(prePath, 'base64').catch(() => null);
   }
 
   const ssimRes = await callAiService(
@@ -235,6 +240,7 @@ exports.submitPostRepairInspection = asyncHandler(async (req, res) => {
   );
 
   report.postRepairImageUrl = postImageUrl;
+  report.repairImage = storedImage;
   report.ssimScore = ssimRes.ssim_score;
   report.ssimComparisonNote = ssimRes.note;
   report.humanDecision = 'pending';
@@ -244,7 +250,10 @@ exports.submitPostRepairInspection = asyncHandler(async (req, res) => {
     await ProductionTask.findByIdAndUpdate(report.reworkTaskId, { status: 'quality_check' });
   }
 
-  return sendSuccess(res, { report, ssim: ssimRes }, 'Post-repair photograph submitted for supervisor approval');
+  const publicReport = report.toObject();
+  delete publicReport.inspectionImage;
+  delete publicReport.repairImage;
+  return sendSuccess(res, { report: publicReport, ssim: ssimRes }, 'Post-repair photograph submitted for supervisor approval');
 });
 
 exports.getQualityAnalytics = asyncHandler(async (req, res) => {
