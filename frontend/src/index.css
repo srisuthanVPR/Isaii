@@ -63,6 +63,14 @@
 .app-content :where(thead) { color: var(--muted); }
 .app-content :where(tbody tr:hover) { background: var(--canvas); }
 
+/* Keep chart overlays inside the chart card while allowing long labels to wrap. */
+.app-content .recharts-wrapper { overflow: clip; }
+.app-content .recharts-default-tooltip {
+  max-width: min(16rem, 55vw);
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .01ms !important;

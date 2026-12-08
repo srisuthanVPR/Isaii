@@ -395,7 +395,7 @@ export default function DashboardLayout() {
                 <Bell className="h-4 w-4" />
                 {unreadCount > 0 && <span className="absolute -top-1 -right-1 rounded-full bg-emerald-700 px-1.5 text-[10px] text-white">{unreadCount}</span>}
               </summary>
-              <div className="card-surface absolute right-0 top-full mt-2 max-h-[70vh] w-[min(18rem,calc(100vw-3rem))] overflow-auto p-3 shadow-xl">
+              <div className="card-surface fixed inset-x-4 top-[4.5rem] max-h-[70vh] overflow-auto p-3 shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-72">
                 <h2 className="mb-2 text-sm font-semibold">Notifications</h2>
                 {notificationState === 'loading' && <p className="text-xs text-slate-500" role="status">Loading notifications?</p>}
                 {notificationState === 'error' && <button type="button" className="text-xs underline" onClick={loadNotifications}>Could not load or update notifications. Retry</button>}
