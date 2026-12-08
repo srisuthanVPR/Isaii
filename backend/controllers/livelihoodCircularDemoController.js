@@ -472,11 +472,13 @@ exports.getRiskAssessments = asyncHandler(async (req, res) => {
 
 // ---- 5. AI Order Negotiation Intelligence ----
 exports.simulateQuotations = asyncHandler(async (req, res) => {
-  const clusterId = req.effectiveClusterId || req.body.clusterId;
-  if (!clusterId) throw new ApiError(400, 'clusterId is required');
+  const clusterId = req.effectiveClusterId;
+  if (!clusterId) throw new ApiError(400, 'Select a cluster before generating quotations');
 
   const cluster = await Cluster.findById(clusterId).lean();
-  const product = req.body.productId ? await Product.findById(req.body.productId).lean() : null;
+  if (!cluster) throw new ApiError(404, 'Quotation cluster was not found');
+  const product = req.body.productId ? await Product.findOne({ _id: req.body.productId, clusterId }).lean() : null;
+  if (req.body.productId && !product) throw new ApiError(404, 'Product was not found in the selected cluster');
 
   const qty = Number(req.body.quantity || 500);
   const targetDays = Number(req.body.targetDeadlineDays || 10);

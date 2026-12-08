@@ -34,7 +34,8 @@ const DISRUPTION_TYPES = [
 
 // ---- 1. Self-Healing Manufacturing Control Centre ----
 export function SelfHealingCentrePage() {
-  const { socket } = useAuth();
+  const { socket, user } = useAuth();
+  const isSuperAdmin = user.role === 'super_admin';
   const { toast } = useToast();
   const [events, setEvents] = useState([]);
   const [history, setHistory] = useState([]);
@@ -59,9 +60,7 @@ export function SelfHealingCentrePage() {
     setHistory(histRes.data.data || []);
     const cls = clRes.data.data || [];
     setClusters(cls);
-    if (!form.clusterId && cls.length > 0) {
-      setForm((f) => ({ ...f, clusterId: cls[0]._id }));
-    }
+
   };
 
   useEffect(() => { load(); }, []);
@@ -80,7 +79,8 @@ export function SelfHealingCentrePage() {
   const report = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/disruptions/report', { ...form, lostCapacityUnits: Number(form.lostCapacityUnits), durationDays: Number(form.durationDays) });
+      const { clusterId, ...details } = form;
+      await api.post('/disruptions/report', { ...details, ...(isSuperAdmin ? { clusterId } : {}), lostCapacityUnits: Number(form.lostCapacityUnits), durationDays: Number(form.durationDays) });
       toast('Disruption detected & impact analyzed', 'warning');
       load();
     } catch (err) {
@@ -162,10 +162,13 @@ export function SelfHealingCentrePage() {
           <h2 className="font-semibold text-sm mb-3">Report / Simulate Production Disruption</h2>
           <form onSubmit={report} className="grid sm:grid-cols-3 gap-3 items-end">
             <div>
+              {isSuperAdmin ? (<>
               <label className="block text-xs font-medium mb-1">Cluster</label>
-              <select value={form.clusterId} onChange={(e) => setForm({ ...form, clusterId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white  text-xs">
+              <select required value={form.clusterId} onChange={(e) => setForm({ ...form, clusterId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white  text-xs">
+                <option value="">Select a cluster</option>
                 {clusters.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
               </select>
+              </>) : <p className="text-xs font-medium">{user.clusterId?.name || 'Assigned cluster'}</p>}
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Disruption Type</label>
@@ -382,6 +385,13 @@ export function SwarmNetworkPage() {
 // ---- 3. Digital Twin Crisis Simulator (Isolated 3-Scenario Comparison) ----
 export function CrisisSimulatorPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isSuperAdmin = user.role === 'super_admin';
+  const [clusters, setClusters] = useState([]);
+  const [clusterId, setClusterId] = useState('');
+  const [running, setRunning] = useState(false);
+  const [clusterError, setClusterError] = useState('');
+  const [historyError, setHistoryError] = useState('');
   const [controls, setControls] = useState({
     scenarioName: 'Monsoon Loom Breakdown + Supplier Delay',
     orderDemandUnits: 1000,
@@ -398,19 +408,45 @@ export function CrisisSimulatorPage() {
   const [sim, setSim] = useState(null);
 
   useEffect(() => {
-    api.get('/digital-twin/crisis').then((r) => {
-      if (r.data.data?.length) setSim(r.data.data[0]);
+    if (!isSuperAdmin) return undefined;
+    const controller = new AbortController();
+    api.get('/clusters', { signal: controller.signal })
+      .then(({ data }) => setClusters(data.data))
+      .catch((error) => {
+        if (!controller.signal.aborted) setClusterError(error.response?.data?.message || 'Could not load clusters. Refresh to retry.');
+      });
+    return () => controller.abort();
+  }, [isSuperAdmin]);
+
+  useEffect(() => {
+    if (isSuperAdmin && !clusterId) return undefined;
+    const controller = new AbortController();
+    api.get('/digital-twin/crisis', {
+      signal: controller.signal,
+      params: isSuperAdmin ? { clusterId } : undefined,
+    }).then(({ data }) => {
+      if (!controller.signal.aborted) setSim((current) => current || data.data?.[0] || null);
+    }).catch((error) => {
+      if (!controller.signal.aborted) setHistoryError(error.response?.data?.message || 'Could not load saved crisis simulations.');
     });
-  }, []);
+    return () => controller.abort();
+  }, [isSuperAdmin, clusterId]);
 
   const runCrisis = async (e) => {
     e.preventDefault();
+    if (running || (isSuperAdmin && !clusterId)) return;
+    setRunning(true);
     try {
-      const res = await api.post('/digital-twin/crisis', controls);
-      setSim(res.data.data);
-      toast('Isolated 3-scenario SimPy crisis simulation complete', 'success');
-    } catch {
-      toast('Crisis simulation failed', 'error');
+      const { data } = await api.post('/digital-twin/crisis', {
+        ...controls,
+        ...(isSuperAdmin ? { clusterId } : {}),
+      });
+      setSim(data.data);
+      toast('Isolated crisis simulation completed.', 'success');
+    } catch (error) {
+      toast(error.response?.data?.message || 'Could not confirm the crisis simulation. Check saved results before retrying.', 'error');
+    } finally {
+      setRunning(false);
     }
   };
 
@@ -428,9 +464,28 @@ export function CrisisSimulatorPage() {
         <p className="text-xs text-slate-500">Isolated SimPy + OR-Tools scenario sandbox comparing Original vs Disrupted vs AI Recovery. Never modifies live ERP records.</p>
       </div>
 
+      {(clusterError || historyError) && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{clusterError || historyError}</p>}
+
       <div className="grid lg:grid-cols-3 gap-5">
         <Card>
           <form onSubmit={runCrisis} className="grid grid-cols-2 gap-2.5 text-xs">
+            {isSuperAdmin && (
+              <div className="col-span-2">
+                <label htmlFor="crisis-cluster" className="block font-medium">Cluster</label>
+                <select id="crisis-cluster" required disabled={running} value={clusterId} onChange={(event) => {
+                  setSim(null);
+                  setHistoryError('');
+                  setClusterId(event.target.value);
+                }} className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 dark:border-slate-700">
+                  <option value="">Select a cluster</option>
+                  {clusters.map((cluster) => <option key={cluster._id} value={cluster._id}>{cluster.name}</option>)}
+                </select>
+              </div>
+            )}
+            <label className="col-span-2 block font-medium" htmlFor="crisis-name">Scenario name</label>
+            <input id="crisis-name" className="col-span-2 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 dark:border-slate-700"
+              required maxLength={120} value={controls.scenarioName}
+              onChange={(event) => setControls({ ...controls, scenarioName: event.target.value })} />
             {[
               ['orderDemandUnits', 'Demand Units'],
               ['deadlineDays', 'Deadline (Days)'],
@@ -449,7 +504,7 @@ export function CrisisSimulatorPage() {
               </div>
             ))}
             <div className="col-span-2 pt-2">
-              <Button type="submit" className="w-full"><Play className="w-4 h-4" /> Run Isolated Crisis Simulation</Button>
+              <Button type="submit" disabled={running || (isSuperAdmin && !clusterId)} className="w-full"><Play className="w-4 h-4" /> {running ? 'Running simulation...' : 'Run Isolated Crisis Simulation'}</Button>
             </div>
           </form>
         </Card>
@@ -458,7 +513,10 @@ export function CrisisSimulatorPage() {
           <Card className="lg:col-span-2 space-y-4">
             <div className="flex justify-between items-center">
               <h2 className="font-bold text-sm">{sim.scenarioName}</h2>
-              <Badge variant="amber">Isolated Simulation Only</Badge>
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="amber">Isolated Simulation Only</Badge>
+                {sim.engineMode === 'deterministic_isolated_fallback' && <Badge>Estimated fallback</Badge>}
+              </div>
             </div>
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">

@@ -26,9 +26,15 @@ exports.listTasks = asyncHandler(async (req, res) => {
 });
 
 exports.createTask = asyncHandler(async (req, res) => {
-  const clusterId = req.effectiveClusterId || req.body.clusterId;
   const { orderId, productId, artisanId, title, requiredSkill, targetQuantity, dailyTarget, estimatedHours, priority, deadline } =
     req.body;
+
+  const orderFilter = { _id: orderId };
+  if (req.effectiveClusterId) orderFilter.clusterId = req.effectiveClusterId;
+  const order = await Order.findOne(orderFilter).select('clusterId productId').lean();
+  if (!order) throw new ApiError(404, 'Production order was not found in the selected cluster');
+  if (String(order.productId) !== String(productId)) throw new ApiError(400, 'Select the product listed on the order');
+  const clusterId = order.clusterId;
 
   if (artisanId) {
     const artisan = await Artisan.findOne({ _id: artisanId, clusterId }).lean();

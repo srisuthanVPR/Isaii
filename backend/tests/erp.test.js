@@ -9,7 +9,7 @@ jest.mock('axios', () => {
         adapter: (requestConfig) => {
           if (process.env.RUN_LOCAL_AI_INTEGRATION === '1'
             && /^http:\/\/127\.0\.0\.1:\d+$/.test(requestConfig.baseURL)
-            && requestConfig.url === '/ai/recommend-waste-products') {
+            && ['/ai/recommend-waste-products', '/ai/digital-twin/crisis'].includes(requestConfig.url)) {
             return httpAdapter(requestConfig);
           }
           return Promise.reject(new axios.AxiosError('AI unavailable in isolated test', 'ECONNREFUSED'));
@@ -211,6 +211,50 @@ describe('GramaForge AI ERP End-to-End & Security Tests', () => {
       env.isVercel = originalVercel;
       env.aiServiceApiKey = originalKey;
     }
+  });
+
+  test('Crisis simulations let super admins select a cluster and preserve cluster-admin isolation', async () => {
+    const cluster = await Cluster.findOne({ code: 'CL-KNC-02' });
+    const url = '/api/digital-twin/crisis';
+    const post = (token, body) => request(app).post(url).set('Authorization', 'Bearer ' + token).send(body);
+
+    expect((await post(superAdminToken, {})).status).toBe(400);
+    expect((await post(superAdminToken, { clusterId: 'invalid' })).status).toBe(400);
+    expect((await post(superAdminToken, { clusterId: String(new mongoose.Types.ObjectId()) })).status).toBe(404);
+    expect((await post(erodeAdminToken, { clusterId: cluster.id })).status).toBe(403);
+
+    const result = await post(superAdminToken, { clusterId: cluster.id, orderDemandUnits: 1000 });
+    expect(result.status).toBe(201);
+    expect(result.body.data).toMatchObject({ clusterId: cluster.id, isIsolatedSimulation: true });
+    if (process.env.RUN_LOCAL_AI_INTEGRATION === '1') {
+      expect(result.body.data.engineMode).toBe('simpy_ortools_isolated');
+    }
+    const history = await request(app).get(url).query({ clusterId: cluster.id })
+      .set('Authorization', 'Bearer ' + superAdminToken);
+    expect(history.body.data.some((scenario) => scenario._id === result.body.data._id)).toBe(true);
+    expect(history.body.data.every((scenario) => scenario.clusterId === cluster.id)).toBe(true);
+  });
+
+  test('Super Admin quotations and production tasks resolve their cluster without weakening tenant checks', async () => {
+    const cluster = await Cluster.findOne({ code: 'CL-KNC-02' });
+    const quote = (body) => request(app).post('/api/quotations/simulate')
+      .set('Authorization', 'Bearer ' + superAdminToken).send(body);
+    expect((await quote({})).status).toBe(400);
+    expect((await quote({ clusterId: String(new mongoose.Types.ObjectId()) })).status).toBe(404);
+    const createdQuote = await quote({ clusterId: cluster.id, productName: 'QA sample' });
+    expect(createdQuote.status).toBe(201);
+    expect(createdQuote.body.data.clusterId).toBe(cluster.id);
+
+    const order = await Order.findOne({ clusterId: cluster._id });
+    const fields = { orderId: String(order._id), productId: String(order.productId),
+      title: 'QA production task', targetQuantity: 8, deadline: new Date(Date.now() + 86400000).toISOString() };
+    const task = (token, body) => request(app).post('/api/production/tasks')
+      .set('Authorization', 'Bearer ' + token).send(body);
+    expect((await task(erodeAdminToken, fields)).status).toBe(404);
+    expect((await task(superAdminToken, { ...fields, productId: String(new mongoose.Types.ObjectId()) })).status).toBe(400);
+    const createdTask = await task(superAdminToken, fields);
+    expect(createdTask.status).toBe(201);
+    expect(createdTask.body.data.clusterId).toBe(cluster.id);
   });
 
   test('Digital twin accepts an explicit cluster and never produces stock from zero materials', async () => {

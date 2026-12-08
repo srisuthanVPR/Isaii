@@ -328,6 +328,20 @@ export function RiskRadarPage() {
 // ---- 9. AI Order Negotiation Intelligence ----
 export function OrderNegotiationPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isSuperAdmin = user.role === 'super_admin';
+  const [clusters, setClusters] = useState([]);
+  const [clusterId, setClusterId] = useState('');
+  const [clusterError, setClusterError] = useState('');
+
+  useEffect(() => {
+    if (!isSuperAdmin) return undefined;
+    const controller = new AbortController();
+    api.get('/clusters', { signal: controller.signal })
+      .then(({ data }) => setClusters(data.data))
+      .catch(() => { if (!controller.signal.aborted) setClusterError('Could not load clusters. Refresh to retry.'); });
+    return () => controller.abort();
+  }, [isSuperAdmin]);
   const [form, setForm] = useState({ productName: 'Handloom Cotton Kurta', quantity: 1000, targetDeadlineDays: 10, targetProfitMarginPercent: 20, agreedArtisanWagePerUnit: 150 });
   const [scenarios, setScenarios] = useState([]);
 
@@ -337,11 +351,11 @@ export function OrderNegotiationPage() {
   const generate = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/quotations/simulate', form);
+      await api.post('/quotations/simulate', { ...form, ...(isSuperAdmin ? { clusterId } : {}) });
       toast('Generated 3 quotation options preserving 100% artisan wages', 'success');
       load();
-    } catch {
-      toast('Quotation generation failed', 'error');
+    } catch (error) {
+      toast(error.response?.data?.message || 'Could not generate quotations.', 'error');
     }
   };
 
@@ -360,6 +374,17 @@ export function OrderNegotiationPage() {
 
       <Card>
         <form onSubmit={generate} className="grid sm:grid-cols-5 gap-3 items-end text-xs">
+          {isSuperAdmin && (
+            <div className="sm:col-span-5">
+              <label htmlFor="quotation-cluster" className="block font-medium mb-1">Cluster</label>
+              <select id="quotation-cluster" required value={clusterId} onChange={(event) => setClusterId(event.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-700">
+                <option value="">Select a cluster</option>
+                {clusters.map((cluster) => <option key={cluster._id} value={cluster._id}>{cluster.name}</option>)}
+              </select>
+              {clusterError && <p role="alert" className="mt-1 text-red-600">{clusterError}</p>}
+            </div>
+          )}
           <div>
             <label className="block font-medium mb-1">Product</label>
             <input value={form.productName} onChange={(e) => setForm({ ...form, productName: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-zinc-700 bg-transparent" />
@@ -376,7 +401,7 @@ export function OrderNegotiationPage() {
             <label className="block font-medium mb-1">Protected Wage (₹/u)</label>
             <input type="number" value={form.agreedArtisanWagePerUnit} onChange={(e) => setForm({ ...form, agreedArtisanWagePerUnit: Number(e.target.value) })} className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-zinc-700 bg-transparent" />
           </div>
-          <Button type="submit">Generate 3 Quotes</Button>
+          <Button type="submit" disabled={isSuperAdmin && !clusterId}>Generate 3 Quotes</Button>
         </form>
       </Card>
 

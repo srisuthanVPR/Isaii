@@ -1,3 +1,4 @@
+const { randomUUID } = require('node:crypto');
 const {
   Cluster,
   Order,
@@ -605,8 +606,10 @@ exports.optimizeSwarmNetwork = asyncHandler(async (req, res) => {
 
 // ---- 3. Digital Twin Crisis Simulator (Isolated) ----
 exports.runCrisisSimulator = asyncHandler(async (req, res) => {
-  const clusterId = req.effectiveClusterId || req.body.clusterId;
-  if (!clusterId) throw new ApiError(400, 'clusterId is required');
+  const clusterId = req.effectiveClusterId;
+  if (!clusterId) throw new ApiError(400, 'Select a cluster before running a crisis simulation');
+  if (!/^[a-f0-9]{24}$/i.test(String(clusterId))) throw new ApiError(400, 'Invalid cluster identifier');
+  if (!(await Cluster.exists({ _id: clusterId }))) throw new ApiError(404, 'Simulation cluster was not found');
 
   const controls = {
     machineBreakdownPercent: Number(req.body.machineBreakdownPercent ?? 35),
@@ -619,10 +622,16 @@ exports.runCrisisSimulator = asyncHandler(async (req, res) => {
     transportationDelayDays: Number(req.body.transportationDelayDays ?? 1),
   };
 
+  const scenarioName = req.body.scenarioName;
+  if (scenarioName != null && (typeof scenarioName !== 'string' || scenarioName.trim().length > 120)) {
+    throw new ApiError(400, 'Scenario name must be text of at most 120 characters');
+  }
+  const name = scenarioName?.trim() || `Crisis Sim (${controls.machineBreakdownPercent}% machine loss)`;
+
   const simOut = await callAiService(
     '/ai/digital-twin/crisis',
     {
-      scenario_name: req.body.scenarioName || 'Isolated Crisis Scenario',
+      scenario_name: name,
       order_demand_units: Number(req.body.orderDemandUnits || 1000),
       deadline_days: Number(req.body.deadlineDays || 10),
       artisan_count: Number(req.body.artisanCount || 15),
@@ -679,9 +688,9 @@ exports.runCrisisSimulator = asyncHandler(async (req, res) => {
 
   // Saved strictly as an isolated scenario; never modifies real ERP orders/tasks
   const saved = await SimulationScenario.create({
-    scenarioCode: `SIM-${Date.now().toString().slice(-6)}`,
+    scenarioCode: `SIM-${randomUUID()}`,
     clusterId,
-    scenarioName: req.body.scenarioName || `Crisis Sim (${controls.machineBreakdownPercent}% machine loss)`,
+    scenarioName: name,
     isIsolatedSimulation: true,
     disruptionControls: controls,
     orderDemandUnits: Number(req.body.orderDemandUnits || 1000),
