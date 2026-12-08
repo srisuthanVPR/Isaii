@@ -149,7 +149,7 @@ export function SelfHealingCentrePage() {
             Autonomous disruption detection + Google OR-Tools CP-SAT 3-plan recovery with human approval & constraint revalidation.
           </p>
         </div>
-        <select value={priority} onChange={(e) => setPriority(e.target.value)} className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-[#131820] text-xs font-medium">
+        <select value={priority} onChange={(e) => setPriority(e.target.value)} className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white  text-xs font-medium">
           <option value="balanced">Objective: Balanced (Speed + Cost)</option>
           <option value="cost">Objective: Lowest Additional Cost</option>
           <option value="livelihood">Objective: Most Livelihood-Friendly</option>
@@ -163,13 +163,13 @@ export function SelfHealingCentrePage() {
           <form onSubmit={report} className="grid sm:grid-cols-3 gap-3 items-end">
             <div>
               <label className="block text-xs font-medium mb-1">Cluster</label>
-              <select value={form.clusterId} onChange={(e) => setForm({ ...form, clusterId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-[#131820] text-xs">
+              <select value={form.clusterId} onChange={(e) => setForm({ ...form, clusterId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white  text-xs">
                 {clusters.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
               </select>
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Disruption Type</label>
-              <select value={form.disruptionType} onChange={(e) => setForm({ ...form, disruptionType: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-[#131820] text-xs">
+              <select value={form.disruptionType} onChange={(e) => setForm({ ...form, disruptionType: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white  text-xs">
                 {DISRUPTION_TYPES.map((t) => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
               </select>
             </div>
@@ -193,7 +193,7 @@ export function SelfHealingCentrePage() {
                 <XAxis dataKey="stage" tick={{ fontSize: 10 }} />
                 <YAxis tick={{ fontSize: 10 }} />
                 <Tooltip />
-                <Bar dataKey="capacity" fill="#059669" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="capacity" fill="var(--primary)" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -226,7 +226,7 @@ export function SelfHealingCentrePage() {
             {ev.recoveryPlans?.length > 0 && (
               <div className="grid md:grid-cols-3 gap-3">
                 {ev.recoveryPlans.map((p) => (
-                  <div key={p._id} className="p-3.5 rounded-xl border border-stone-200 dark:border-zinc-800 bg-[#faf8f4] dark:bg-zinc-900 space-y-2 text-xs">
+                  <div key={p._id} className="p-3.5 rounded-xl border border-stone-200 dark:border-zinc-800 app-canvas dark:bg-zinc-900 space-y-2 text-xs">
                     <div className="flex justify-between items-center">
                       <span className="font-bold uppercase text-emerald-700 dark:text-emerald-400">
                         #{p.rank} {p.strategyType.replace(/_/g, ' ')}
@@ -345,7 +345,7 @@ export function SwarmNetworkPage() {
           <p className="text-xs text-slate-500">Interactive React Flow virtual factory distinguishing Haversine straight-line vs road travel distance.</p>
         </div>
         <div className="flex gap-2 items-center">
-          <input type="number" min={50} value={orderQty} onChange={(e) => setOrderQty(e.target.value)} className="w-28 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-[#131820] text-xs" />
+          <input type="number" min={50} value={orderQty} onChange={(e) => setOrderQty(e.target.value)} className="w-28 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white  text-xs" />
           <Button size="sm" onClick={runSwarmOpt}>Optimize Swarm Allocation</Button>
         </div>
       </div>
@@ -470,7 +470,7 @@ export function CrisisSimulatorPage() {
                   <Legend />
                   <Line type="monotone" dataKey="original" stroke="#64748b" strokeDasharray="4 4" name="Original Plan" />
                   <Line type="monotone" dataKey="disrupted" stroke="#e11d48" strokeWidth={2} name="Disrupted (No Recovery)" />
-                  <Line type="monotone" dataKey="aiRecovery" stroke="#059669" strokeWidth={2.5} name="AI Recovery Plan" />
+                  <Line type="monotone" dataKey="aiRecovery" stroke="var(--primary)" strokeWidth={2.5} name="AI Recovery Plan" />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -535,7 +535,7 @@ export function DecisionLedgerPage() {
               <div><strong>Assumptions:</strong> {(d.assumptions || []).join('; ')}</div>
               <div><strong>Remaining risks:</strong> {(d.remainingRisks || []).join('; ')}</div>
             </div>
-            <div className="p-2.5 rounded-lg bg-[#faf8f4] dark:bg-zinc-900 text-slate-600 dark:text-zinc-300">
+            <div className="p-2.5 rounded-lg app-canvas dark:bg-zinc-900 text-slate-600 dark:text-zinc-300">
               <strong>Explanation:</strong> {d.explanation}
             </div>
           </Card>

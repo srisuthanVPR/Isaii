@@ -37,7 +37,11 @@ Or double-click **`start.bat`**.
 - **Backend API & Swagger Docs:** `http://localhost:5000/api/docs` (`GET http://localhost:5000/api/health`)
 - **Python AI Microservice:** `http://127.0.0.1:8000/docs` (`GET http://127.0.0.1:8000/health`)
 
-## 4. Demo Accounts (Development Seed Only)
+## 4. Local sample workspace
+
+Run `npm run demo` from the repository root after installing the frontend and backend dependencies. With `mongod` on PATH (or `MONGOD_PATH` set), the command opens the sample workspace at http://127.0.0.1:5174 and stores records in the dedicated local `gramaforge_sample` database under the ignored `.demo-data` directory. It loads the examples on the first run and preserves subsequent edits. Use the local accounts below. The workspace runs with the ERP fallback paths when the local AI service is unavailable. To connect a running local FastAPI instance, provide its matching key through `DEMO_AI_SERVICE_API_KEY`.
+
+### Demo accounts
 Password for all demo accounts: `Demo@123`
 - **Super Admin:** `superadmin@gramaforge.demo`
 - **Cluster Admin (Erode):** `admin.erode@gramaforge.demo`

@@ -379,22 +379,27 @@ exports.decideApproval = asyncHandler(async (req, res) => {
   return sendSuccess(res, approval, `Approval request ${status}`);
 });
 
-exports.listNotifications = asyncHandler(async (req, res) => {
-  const orConditions = [{ userId: req.user._id }];
-  if (req.user.clusterId) {
-    orConditions.push({ clusterId: req.user.clusterId, targetRole: req.user.role });
-    orConditions.push({ clusterId: req.user.clusterId, targetRole: '' });
+const notificationScope = (user) => {
+  const orConditions = [{ userId: user._id }];
+  if (user.clusterId) {
+    orConditions.push({ userId: null, clusterId: user.clusterId, targetRole: user.role });
+    orConditions.push({ userId: null, clusterId: user.clusterId, targetRole: '' });
   }
-  if (req.user.role === 'super_admin') {
-    orConditions.push({ targetRole: 'super_admin' });
-  }
+  orConditions.push({ userId: null, clusterId: null, targetRole: user.role });
 
-  const notifications = await Notification.find({ $or: orConditions }).sort({ createdAt: -1 }).limit(50).lean();
+  return { $or: orConditions };
+};
+
+exports.listNotifications = asyncHandler(async (req, res) => {
+  const notifications = await Notification.find(notificationScope(req.user)).sort({ createdAt: -1 }).limit(50).lean();
   return sendSuccess(res, notifications);
 });
 
 exports.markNotificationRead = asyncHandler(async (req, res) => {
-  const doc = await Notification.findByIdAndUpdate(req.params.id, { isRead: true }, { new: true });
+  const doc = await Notification.findOneAndUpdate(
+    { _id: req.params.id, ...notificationScope(req.user) }, { isRead: true }, { new: true }
+  );
+  if (!doc) throw new ApiError(404, 'Notification not found');
   return sendSuccess(res, doc);
 });
 
@@ -480,6 +485,48 @@ exports.batchSyncOfflineQueue = asyncHandler(async (req, res) => {
 });
 
 // ---- 4. Dynamic Dashboard Analytics & Reports ----
+exports.getDemandForecast = asyncHandler(async (req, res) => {
+  const now = new Date();
+  const currentMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const months = Array.from({ length: 6 }, (_, index) =>
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 6 + index, 1)));
+  const filter = { createdAt: { $gte: months[0], $lt: currentMonth }, status: { $ne: 'Cancelled' } };
+  if (req.effectiveClusterId) filter.clusterId = req.effectiveClusterId;
+  // Mongoose queries cast the tenant identifier before fetching only the timestamps.
+  const cursor = Order.find(filter).select('createdAt -_id').lean().cursor();
+  const counts = new Map(months.map((month) => [month.toISOString().slice(0, 7), 0]));
+  for await (const { createdAt } of cursor) {
+    const key = createdAt.toISOString().slice(0, 7);
+    counts.set(key, counts.get(key) + 1);
+  }
+  const history = [...counts].map(([month, orders]) => ({ month, orders }));
+  const firstObserved = history.findIndex(({ orders }) => orders > 0);
+  const observed = firstObserved < 0 ? [] : history.slice(firstObserved);
+  if (observed.filter(({ orders }) => orders > 0).length < 2) {
+    return sendSuccess(res, { history: observed, forecast: [], status: 'insufficient_history' });
+  }
+
+  let result;
+  try {
+    result = await callAiService('/ai/predict-demand', {
+      historical_monthly_orders: observed.map(({ orders }) => orders),
+      horizon_months: 3,
+      season_factor: 1,
+    });
+  } catch {
+    throw new ApiError(503, 'Demand forecasting is unavailable. Try again when the AI service is online.');
+  }
+  const values = result.predicted_monthly_orders;
+  if (!Array.isArray(values) || values.length !== 3 || values.some((n) => !Number.isSafeInteger(n) || n < 0)) {
+    throw new ApiError(502, 'The AI service returned an invalid demand forecast.');
+  }
+  const forecast = values.map((orders, index) => ({
+    month: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + index, 1)).toISOString().slice(0, 7),
+    orders,
+  }));
+  return sendSuccess(res, { history: observed, forecast, status: 'ready', mode: result.operating_mode, note: result.note });
+});
+
 exports.getDashboardAnalytics = asyncHandler(async (req, res) => {
   const filter = {};
   if (req.effectiveClusterId) filter.clusterId = req.effectiveClusterId;

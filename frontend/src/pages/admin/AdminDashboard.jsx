@@ -32,9 +32,9 @@ import {
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { Card, Badge, Button, Skeleton } from '../../components/ui/Primitives';
+import { AnimatedNumber, Card, Badge, Button, Skeleton } from '../../components/ui/Primitives';
 
-const PIE_COLORS = ['#059669', '#10b981', '#0ea5e9', '#f59e0b', '#6366f1', '#ec4899', '#64748b'];
+const PIE_COLORS = ['var(--primary)', 'var(--secondary)', '#38bdf8', 'var(--warning)', '#6366f1', '#ec4899', 'var(--muted)'];
 
 export default function AdminDashboard() {
   const { socket } = useAuth();
@@ -109,29 +109,29 @@ export default function AdminDashboard() {
     { label: 'Revenue', value: `₹${(k.monthlyRevenue ?? 0).toLocaleString('en-IN')}`, sub: `Expenses: ₹${(k.monthlyExpenses ?? 0).toLocaleString('en-IN')}`, icon: Coins, to: '/admin/reports' },
     { label: 'Estimated Profit', value: `₹${(k.estimatedProfit ?? 0).toLocaleString('en-IN')}`, sub: `Pending Wages: ₹${(k.pendingArtisanPayments ?? 0).toLocaleString('en-IN')}`, icon: HandCoins, to: '/admin/payments' },
     { label: 'Inventory Alerts', value: k.inventoryAlerts ?? 0, sub: 'Materials below threshold', icon: AlertTriangle, to: '/admin/inventory', warn: (k.inventoryAlerts ?? 0) > 0 },
-    { label: 'Production Capacity', value: dailyCapacity.toLocaleString('en-IN'), sub: `Units per day. Collaborations: ${k.activeCollaborations ?? 0}`, icon: Factory, to: '/admin/production' },
+    { label: 'Production Capacity', value: dailyCapacity, sub: `Units per day. Collaborations: ${k.activeCollaborations ?? 0}`, icon: Factory, to: '/admin/production' },
     { label: 'Quality Rejection Rate', value: `${k.qualityRejectionRate ?? 0}%`, sub: 'From QC inspections', icon: PackageCheck, to: '/admin/quality' },
     { label: 'Reusable Scrap', value: `${k.reusableWasteKg ?? 0} kg`, sub: 'Waste-to-Wealth eligible', icon: CheckCircle2, to: '/admin/waste' },
   ];
 
   return (
     <div className="space-y-6">
-      <header className="overflow-hidden rounded-2xl bg-[#123b2d] px-5 py-6 text-white shadow-sm sm:px-8 sm:py-8">
+      <header className="overflow-hidden rounded-2xl app-sidebar px-5 py-6 text-white shadow-sm sm:px-8 sm:py-8">
         <div className="flex flex-wrap items-end justify-between gap-5">
           <div>
-            <p className="mb-2 text-sm font-medium text-[#edcc89]">GramaForge workspace</p>
+            <p className="mb-2 text-sm font-medium text-emerald-200">GramaForge workspace</p>
             <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Operations overview</h1>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-emerald-100">
               Review orders, production capacity, inventory and artisan payments.
             </p>
           </div>
-          <Link to="/admin/production" className="inline-flex items-center gap-2 rounded-lg bg-[#edcc89] px-4 py-2.5 text-sm font-semibold text-[#123b2d] hover:bg-amber-100">
+          <Link to="/admin/production" className="inline-flex items-center gap-2 rounded-lg bg-emerald-100 px-4 py-2.5 text-sm font-semibold text-emerald-950 hover:bg-emerald-50">
             Open production planning <ArrowUpRight className="h-4 w-4" />
           </Link>
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 bg-white p-3 dark:border-zinc-800 dark:bg-[#131820]">
+      <div className="flex flex-wrap items-center justify-between gap-2 card-surface p-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <label className="flex items-center gap-2">From
             <input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} className="rounded-md border border-stone-300 bg-transparent p-2 dark:border-zinc-700" />
@@ -161,7 +161,7 @@ export default function AdminDashboard() {
           {alerts?.slice(0, 3).map((alert) => {
             const action = alert.recommendedActions?.[0];
             return (
-              <Link key={alert.id} to={action?.to || '/admin/action-centre'} className="rounded-xl border border-stone-200 bg-[#faf8f4] p-3 hover:border-emerald-700 dark:border-zinc-700 dark:bg-[#10151a]">
+              <Link key={alert.id} to={action?.to || '/admin/action-centre'} className="rounded-xl border border-stone-200 app-canvas p-3 hover:border-emerald-700 dark:border-zinc-700">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <Badge variant={alert.urgency === 'critical' ? 'rose' : 'amber'}>{alert.urgency}</Badge>
                   <span className="text-xs text-slate-600 dark:text-zinc-300">{alert.category}</span>
@@ -183,7 +183,7 @@ export default function AdminDashboard() {
             <Link key={c.label} to={c.to} className="card-surface flex items-start justify-between gap-3 p-4 transition-colors hover:border-emerald-700">
               <div>
                 <div className="text-xs text-slate-500 dark:text-zinc-400 font-medium">{c.label}</div>
-                <div className={`text-2xl font-bold mt-1 ${c.warn ? 'text-amber-600' : ''}`}>{c.value}</div>
+                <div className={`text-2xl font-bold mt-1 ${c.warn ? 'text-amber-600' : ''}`}>{typeof c.value === 'number' ? <AnimatedNumber value={c.value} /> : c.value}</div>
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-1">{c.sub}</div>
               </div>
               <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center shrink-0">
@@ -206,9 +206,9 @@ export default function AdminDashboard() {
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
                 <Legend />
-                <Line type="monotone" dataKey="revenue" stroke="#059669" strokeWidth={2} name="Revenue (₹)" />
-                <Line type="monotone" dataKey="expenses" stroke="#64748b" strokeWidth={2} name="Expenses (₹)" />
-                <Line type="monotone" dataKey="profit" stroke="#10b981" strokeWidth={2} name="Profit (₹)" />
+                <Line type="monotone" dataKey="revenue" stroke="var(--primary)" strokeWidth={2} name="Revenue (₹)" />
+                <Line type="monotone" dataKey="expenses" stroke="var(--muted)" strokeWidth={2} name="Expenses (₹)" />
+                <Line type="monotone" dataKey="profit" stroke="var(--secondary)" strokeWidth={2} name="Profit (₹)" />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -243,8 +243,8 @@ export default function AdminDashboard() {
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
                 <Legend />
-                <Bar dataKey="dailyCapacity" fill="#059669" name="Daily Capacity" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="orderUnits" fill="#0ea5e9" name="Order Units" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="dailyCapacity" fill="var(--primary)" name="Daily Capacity" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="orderUnits" fill="var(--secondary)" name="Order Units" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -292,7 +292,7 @@ export default function AdminDashboard() {
               <XAxis type="number" tick={{ fontSize: 11 }} />
               <YAxis type="category" dataKey="stage" width={130} tick={{ fontSize: 11 }} />
               <Tooltip />
-              <Bar dataKey="count" fill="#14532d" name="Orders" radius={[0, 4, 4, 0]} />
+              <Bar dataKey="count" fill="var(--primary-hover)" name="Orders" radius={[0, 4, 4, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>

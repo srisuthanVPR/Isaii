@@ -15,6 +15,7 @@ const RegisterPage = lazy(() => import('./pages/public/AuthPages').then((module)
 const VerifyPassportPage = lazy(() => import('./pages/public/VerifyPassportPage'));
 
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
+const UsersAdminPage = lazy(() => import('./pages/admin/UsersAdminPage'));
 const ProductsAdminPage = lazy(() => import('./pages/admin/ProductsAdminPage'));
 const ClustersAdminPage = lazy(() => import('./pages/admin/OrdersCustomersPage').then((module) => ({ default: module.ClustersAdminPage })));
 const CustomersPage = lazy(() => import('./pages/admin/OrdersCustomersPage').then((module) => ({ default: module.CustomersPage })));
@@ -101,6 +102,7 @@ export default function App() {
                 <Route path="quotations" element={<OrderNegotiationPage />} />
                 <Route path="negotiation" element={<OrderNegotiationPage />} />
                 <Route path="impact" element={<ImpactIntelligencePage />} />
+                <Route path="users" element={<ProtectedRoute allowedRoles={['super_admin']}><UsersAdminPage /></ProtectedRoute>} />
                 <Route path="clusters" element={<ClustersAdminPage />} />
                 <Route path="products" element={<ProductsAdminPage />} />
                 <Route path="orders" element={<OrdersPage />} />

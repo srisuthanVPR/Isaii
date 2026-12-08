@@ -74,6 +74,45 @@ afterAll(async () => {
 });
 
 describe('GramaForge AI ERP End-to-End & Security Tests', () => {
+  test('Order demand forecast requires administrative access and keeps cluster history scoped', async () => {
+    const path = '/api/analytics/demand-forecast';
+    const get = (token) => request(app).get(path).set('Authorization', 'Bearer ' + token);
+    expect((await get(customer1Token)).status).toBe(403);
+    const isolated = await get(kanchiAdminToken).query({ clusterId: String((await Cluster.findOne({ code: 'CL-ERD-01' }))._id) });
+    expect(isolated.status).toBe(403);
+    const emptyClusterId = String(new mongoose.Types.ObjectId());
+    const result = await get(superAdminToken).query({ clusterId: emptyClusterId });
+    expect(result.status).toBe(200);
+    expect(result.body.data).toMatchObject({ history: [], status: 'insufficient_history', forecast: [] });
+  });
+
+  test('Notification read access follows the same ownership rules as notification listing', async () => {
+    const { Notification, User } = require('../models');
+    const recipient = await User.findOne({ email: 'admin.kanchi@gramaforge.demo' });
+    const notification = await Notification.create({
+      userId: recipient._id, clusterId: recipient.clusterId, targetRole: 'cluster_admin',
+      title: 'Private sample notification', message: 'Tenant authorization regression check',
+    });
+    const url = '/api/notifications/' + notification.id + '/read';
+    const mark = (token) => request(app).patch(url).set('Authorization', 'Bearer ' + token);
+    expect((await mark(erodeAdminToken)).status).toBe(404);
+    expect((await Notification.findById(notification.id)).isRead).toBe(false);
+    expect((await mark(kanchiAdminToken)).body.data.isRead).toBe(true);
+  });
+
+  test('User directory search treats text literally and respects cluster permissions', async () => {
+    const requestUsers = (token, query) => request(app).get('/api/users')
+      .set('Authorization', 'Bearer ' + token).query(query);
+    const search = await requestUsers(superAdminToken, { search: 'admin.kanchi@' });
+    expect(search.status).toBe(200);
+    expect(search.body.data.map((account) => account.email)).toEqual(['admin.kanchi@gramaforge.demo']);
+    const scoped = await requestUsers(erodeAdminToken, { search: 'admin.kanchi@' });
+    expect(scoped.body.data).toEqual([]);
+    const literal = await requestUsers(superAdminToken, { search: '.*' });
+    expect(literal.body.data).toEqual([]);
+    expect((await requestUsers(customer1Token, {})).status).toBe(403);
+  });
+
   test('Public registration and AI credentials cannot grant backend administrator access', async () => {
     const signup = await request(app).post('/api/auth/register').send({
       name: 'Unauthorised Admin',

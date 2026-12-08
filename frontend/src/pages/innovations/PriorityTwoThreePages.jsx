@@ -87,7 +87,7 @@ export function LivelihoodProtectionPage() {
                 {f.shortageAlert ? `Shortage -₹${f.incomeGapInr}` : 'Goal Met'}
               </Badge>
             </div>
-            <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg bg-[#faf8f4] dark:bg-zinc-900">
+            <div className="grid grid-cols-3 gap-2 p-2.5 rounded-lg app-canvas dark:bg-zinc-900">
               <div>Projected/wk: <strong>₹{f.projectedWeeklyEarningsInr}</strong></div>
               <div>Goal/wk: <strong>₹{f.voluntaryWeeklyIncomeGoalInr}</strong></div>
               <div>Workload: <strong>{f.currentWorkloadPercent}%</strong></div>
@@ -174,7 +174,7 @@ export function RuralSkillGraphPage() {
           <p className="text-xs text-slate-500">Interactive MongoDB graph of verified artisans, skills, machines, and products.</p>
         </div>
         <div className="flex gap-2 items-center">
-          <select value={selectedProd} onChange={(e) => setSelectedProd(e.target.value)} className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white dark:bg-[#131820] text-xs">
+          <select value={selectedProd} onChange={(e) => setSelectedProd(e.target.value)} className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-zinc-700 bg-white  text-xs">
             {products.slice(0, 10).map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
           </select>
           <Button size="sm" onClick={matchTeam}>Match Verified Team</Button>
@@ -456,8 +456,8 @@ export function ImpactIntelligencePage() {
               <YAxis tick={{ fontSize: 11 }} />
               <Tooltip />
               <Legend />
-              <Bar dataKey="fulfillmentRate" fill="#059669" name="Fulfillment %" />
-              <Bar dataKey="capacityUtilization" fill="#d97706" name="Utilization %" />
+              <Bar dataKey="fulfillmentRate" fill="var(--primary)" name="Fulfillment %" />
+              <Bar dataKey="capacityUtilization" fill="var(--warning)" name="Utilization %" />
               <Bar dataKey="earningsIndex" fill="#0ea5e9" name="Earnings Index" />
             </BarChart>
           </ResponsiveContainer>

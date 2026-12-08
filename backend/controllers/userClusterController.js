@@ -13,6 +13,12 @@ exports.listUsers = asyncHandler(async (req, res) => {
     filter.clusterId = req.query.clusterId;
   }
   if (req.query.role) filter.role = req.query.role;
+  const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : '';
+  if (search) {
+    const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const matches = new RegExp(escaped, 'i');
+    filter.$or = [{ name: matches }, { email: matches }];
+  }
 
   const [users, total] = await Promise.all([
     User.find(filter).populate('clusterId', 'name village code').sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),

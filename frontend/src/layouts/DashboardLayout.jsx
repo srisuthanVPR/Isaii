@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   BarChart3,
@@ -106,7 +106,7 @@ function getNavGroups(role, t) {
       {
         title: 'Management',
         items: [
-          ...(role === 'super_admin' ? [{ to: '/admin/clusters', label: t.nav.clusters, icon: Globe }] : []),
+          ...(role === 'super_admin' ? [{ to: '/admin/clusters', label: t.nav.clusters, icon: Globe }, { to: '/admin/users', label: 'User Management', icon: Users }] : []),
           { to: '/admin/passports', label: 'Product Passports', icon: QrCode },
           { to: '/admin/reports', label: t.nav.reports, icon: BarChart3 },
           { to: '/admin/settings', label: t.nav.settings, icon: Settings },
@@ -184,8 +184,34 @@ export default function DashboardLayout() {
   const [assistantReply, setAssistantReply] = useState(null);
   const [assistantBusy, setAssistantBusy] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifications, setNotifications] = useState([]);
+  const [notificationState, setNotificationState] = useState('idle');
+  const [reading, setReading] = useState(null);
+  const unreadCount = notifications.filter(({ isRead }) => !isRead).length;
+  const loadNotifications = async () => {
+    setNotificationState('loading');
+    try {
+      const { data } = await api.get('/notifications');
+      setNotifications(data.data || []);
+      setNotificationState('ready');
+    } catch {
+      setNotificationState('error');
+    }
+  };
+
+  const markRead = async (id) => {
+    setReading(id);
+    try {
+      await api.patch(`/notifications/${id}/read`);
+      setNotifications((items) => items.map((item) => item._id === id ? { ...item, isRead: true } : item));
+    } catch {
+      setNotificationState('error');
+    } finally {
+      setReading(null);
+    }
+  };
   const navigate = useNavigate();
+  const location = useLocation();
 
   const askAssistant = async (e) => {
     e?.preventDefault?.();
@@ -218,7 +244,7 @@ export default function DashboardLayout() {
 
   useEffect(() => {
     if (!socket) return undefined;
-    const bump = () => setUnreadCount((c) => c + 1);
+    const bump = () => { void loadNotifications(); };
     socket.on('notification:new', bump);
     socket.on('disruption:reported', bump);
     socket.on('recovery:executed', bump);
@@ -229,6 +255,8 @@ export default function DashboardLayout() {
     };
   }, [socket]);
 
+  const currentItem = flatItems.find((item) => item.to === location.pathname);
+  const workspaceHome = flatItems[0]?.to || '/';
   const filteredNav = flatItems.filter((item) => item.label.toLowerCase().includes(searchQuery.toLowerCase()));
 
   const handleLogout = () => {
@@ -237,32 +265,32 @@ export default function DashboardLayout() {
   };
 
   return (
-    <div className="min-h-screen flex bg-[#faf8f4] dark:bg-[#0c0f14]">
+    <div className="min-h-screen flex app-canvas">
       {sidebarOpen && <div className="fixed inset-0 bg-black/40 z-30 lg:hidden" onClick={() => setSidebarOpen(false)} />}
 
       <aside
         className={`fixed lg:static inset-y-0 left-0 z-40 ${
           collapsed ? 'w-20' : 'w-64'
-        } bg-white dark:bg-[#131820] border-r border-stone-200 dark:border-zinc-800 flex flex-col transition-all duration-200 ${
+        } app-sidebar border-r flex flex-col transition-all duration-200 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        <div className="h-16 px-4 flex items-center justify-between border-b border-stone-200 dark:border-zinc-800">
+        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-700">
           <Link to="/" className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-[#14532d] text-white flex items-center justify-center font-bold text-sm shrink-0 border border-amber-500/40">
+            <div className="w-8 h-8 rounded-lg brand-mark flex items-center justify-center font-bold text-sm shrink-0">
               GF
             </div>
             {!collapsed && (
               <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">{t.appName}</div>
-                <div className="text-[10px] text-amber-700 dark:text-amber-400 uppercase tracking-wider font-semibold">
+                <div className="text-sm font-bold text-white leading-tight truncate">{t.appName}</div>
+                <div className="text-[10px] text-emerald-300 uppercase tracking-wider font-semibold">
                   {user?.role?.replace('_', ' ')}
                 </div>
               </div>
             )}
           </Link>
           <button
-            className="hidden lg:inline-flex p-1 rounded hover:bg-stone-100 dark:hover:bg-zinc-800 text-slate-500"
+            className="hidden lg:inline-flex p-1 rounded hover:bg-slate-700 text-slate-300"
             onClick={() => setCollapsed((c) => !c)}
             aria-label="Toggle sidebar"
           >
@@ -292,8 +320,8 @@ export default function DashboardLayout() {
                     className={({ isActive }) =>
                       `flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
                         isActive
-                          ? 'bg-emerald-50 text-[#14532d] dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60'
-                          : 'text-slate-600 hover:bg-stone-100 dark:text-zinc-300 dark:hover:bg-zinc-800/70'
+                          ? 'bg-emerald-400/15 text-emerald-200 ring-1 ring-inset ring-emerald-400/30'
+                          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                       }`
                     }
                   >
@@ -306,18 +334,18 @@ export default function DashboardLayout() {
           ))}
         </nav>
 
-        <div className="p-3 border-t border-stone-200 dark:border-zinc-800">
+        <div className="p-3 border-t border-slate-700">
           {!collapsed && (
-            <div className="px-3 py-2 rounded-lg bg-stone-50 dark:bg-zinc-800/70 mb-2">
+            <div className="px-3 py-2 rounded-lg bg-slate-800 mb-2">
               <div className="text-xs font-semibold truncate">{user?.name}</div>
-              <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+              <div className="text-[11px] text-slate-400 truncate">
                 {user?.clusterId?.name || user?.email}
               </div>
             </div>
           )}
           <button
             onClick={handleLogout}
-            className="w-full flex items-center justify-center lg:justify-start gap-2 px-3 py-2 text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg font-medium"
+            className="w-full flex items-center justify-center lg:justify-start gap-2 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 rounded-lg font-medium"
           >
             <LogOut className="w-4 h-4 shrink-0" />
             {!collapsed && <span>{t.common.logout}</span>}
@@ -326,8 +354,8 @@ export default function DashboardLayout() {
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white dark:bg-[#131820] border-b border-stone-200 dark:border-zinc-800 px-4 lg:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
-          <div className="flex items-center gap-3">
+        <header className="h-16 app-surface border-b px-4 lg:px-6 flex items-center justify-between gap-3 sticky top-0 z-20">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               className="lg:hidden p-2 rounded-lg hover:bg-stone-100 dark:hover:bg-zinc-800"
               onClick={() => setSidebarOpen(true)}
@@ -338,9 +366,9 @@ export default function DashboardLayout() {
 
             <button
               onClick={() => setPaletteOpen(true)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-900 text-xs text-slate-500 hover:border-[#14532d] min-w-[180px] sm:min-w-[260px]"
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-stone-200 dark:border-zinc-700 bg-stone-50 dark:bg-zinc-900 text-xs text-slate-500 hover:border-[#14532d] min-w-0 sm:min-w-[220px]"
             >
-              <Search className="w-3.5 h-3.5" />
+              <Search className="w-3.5 h-3.5 shrink-0" />
               <span className="flex-1 text-left truncate">Jump to module...</span>
               <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] rounded bg-white dark:bg-zinc-800 border border-stone-200 dark:border-zinc-700">
                 <Command className="w-2.5 h-2.5" />K
@@ -348,7 +376,7 @@ export default function DashboardLayout() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             {['super_admin', 'cluster_admin'].includes(user?.role) && (
               <>
                 <button
@@ -359,21 +387,30 @@ export default function DashboardLayout() {
                   <Bot className="w-3.5 h-3.5" />
                   <span className="hidden md:inline">Assistant</span>
                 </button>
-                <Link
-                  to="/admin/notifications"
-                  onClick={() => setUnreadCount(0)}
-                  className="relative p-2 rounded-lg border border-stone-200 dark:border-zinc-700 hover:bg-stone-100 dark:hover:bg-zinc-800"
-                  title="Notifications"
-                >
-                  <Bell className="w-4 h-4" />
-                  {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 px-1.5 rounded-full bg-amber-600 text-white text-[10px] font-bold">
-                      {unreadCount}
-                    </span>
-                  )}
-                </Link>
               </>
             )}
+
+            <details className="relative" onToggle={(event) => { if (event.currentTarget.open) void loadNotifications(); }}>
+              <summary aria-label="Notifications" className="relative flex cursor-pointer list-none rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+                <Bell className="h-4 w-4" />
+                {unreadCount > 0 && <span className="absolute -top-1 -right-1 rounded-full bg-emerald-700 px-1.5 text-[10px] text-white">{unreadCount}</span>}
+              </summary>
+              <div className="card-surface absolute right-0 top-full mt-2 max-h-[70vh] w-[min(18rem,calc(100vw-3rem))] overflow-auto p-3 shadow-xl">
+                <h2 className="mb-2 text-sm font-semibold">Notifications</h2>
+                {notificationState === 'loading' && <p className="text-xs text-slate-500" role="status">Loading notifications?</p>}
+                {notificationState === 'error' && <button type="button" className="text-xs underline" onClick={loadNotifications}>Could not load or update notifications. Retry</button>}
+                {notificationState === 'ready' && notifications.length === 0 && <p className="text-xs text-slate-500">You have no notifications yet.</p>}
+                <ul className="divide-y divide-slate-200 dark:divide-slate-700">
+                  {notifications.map((notification) => (
+                    <li key={notification._id} className="space-y-1 py-2">
+                      <p className="text-xs font-semibold">{notification.title}</p>
+                      <p className="text-xs leading-relaxed text-slate-500">{notification.message}</p>
+                      {!notification.isRead && <button type="button" disabled={reading !== null} className="text-xs font-medium text-emerald-700 underline dark:text-emerald-300" onClick={() => markRead(notification._id)}>Mark as read</button>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
 
             <div
               className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
@@ -406,10 +443,36 @@ export default function DashboardLayout() {
             >
               {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
             </button>
+            <details className="relative">
+              <summary aria-label="Account menu" className="flex cursor-pointer list-none items-center justify-center rounded-full border border-slate-200 p-2 text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                <User className="h-4 w-4" />
+              </summary>
+              <div className="card-surface absolute right-0 top-full mt-2 w-60 space-y-2 p-4 text-sm shadow-xl">
+                <p className="truncate font-semibold">{user?.name}</p>
+                <p className="truncate text-xs capitalize text-slate-500 dark:text-slate-400">{user?.role?.replaceAll('_', ' ')} &middot; {user?.clusterId?.name || (user?.role === 'super_admin' ? 'All clusters' : 'Your workspace')}</p>
+                <button type="button" onClick={handleLogout} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800">
+                  <LogOut className="h-4 w-4" /> {t.common.logout}
+                </button>
+              </div>
+            </details>
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-4 lg:p-6 max-w-7xl w-full mx-auto app-content">
+          {currentItem && (
+            <nav aria-label="Breadcrumb" className="mb-5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <Link to={workspaceHome} className="hover:text-emerald-700 dark:hover:text-emerald-300">Workspace</Link>
+              <ChevronRight aria-hidden="true" className="h-3 w-3" />
+              <span>{currentItem.group}</span>
+              <ChevronRight aria-hidden="true" className="h-3 w-3" />
+              <span aria-current="page" className="font-semibold text-slate-900 dark:text-slate-100">{currentItem.label}</span>
+            </nav>
+          )}
+          {import.meta.env.VITE_SAMPLE_WORKSPACE === '1' && (
+            <p className="mb-4 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-medium text-teal-900 dark:border-teal-900 dark:bg-teal-950 dark:text-teal-100">
+              Local sample workspace ? Example records are stored in the dedicated sample database.
+            </p>
+          )}
           <Outlet />
         </main>
       </div>

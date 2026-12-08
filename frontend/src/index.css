@@ -3,17 +3,71 @@
 @tailwind utilities;
 
 @layer base {
-  body {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    @apply bg-[#faf8f4] text-slate-900 dark:bg-[#0c0f14] dark:text-zinc-100;
+  :root {
+    --primary: #059669;
+    --primary-hover: #047857;
+    --secondary: #0d9488;
+    --navy: #0f172a;
+    --canvas: #f8fafc;
+    --surface: #ffffff;
+    --ink: #0f172a;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --success: #16a34a;
+    --warning: #f59e0b;
+    --error: #dc2626;
+    --radius: .875rem;
   }
-  h1, h2, h3 {
-    font-family: 'Manrope', 'Inter', system-ui, sans-serif;
+
+  .dark {
+    --canvas: #0b1220;
+    --surface: #151f32;
+    --ink: #f1f5f9;
+    --muted: #a2b2c9;
+    --line: #29364d;
+  }
+
+  body {
+    font-family: 'Inter', system-ui, sans-serif;
+    color: var(--ink);
+    background: var(--canvas);
+  }
+
+  :where(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--secondary);
+    outline-offset: 3px;
   }
 }
 
 .card-surface {
-  @apply bg-white dark:bg-[#131820] border border-stone-200/90 dark:border-zinc-800 rounded-xl shadow-sm;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px rgb(15 23 42 / .06);
+}
+
+.app-canvas { background: var(--canvas); color: var(--ink); }
+.app-surface { background: var(--surface); border-color: var(--line); }
+.app-sidebar { background: var(--navy); color: #cbd5e1; border-color: #26354c; }
+.brand-mark { background: var(--primary); color: white; }
+.app-primary { background: var(--primary-hover); color: white; }
+.app-primary:hover { background: #065f46; }
+
+.app-content :where(input:not([type=checkbox], [type=radio], [type=range]), select, textarea) {
+  border-color: var(--line);
+  color: var(--ink);
+  background-color: var(--surface);
+}
+
+.app-content :where(table) { border-collapse: collapse; }
+.app-content :where(thead) { color: var(--muted); }
+.app-content :where(tbody tr:hover) { background: var(--canvas); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
 }
 
 .handloom-pattern {

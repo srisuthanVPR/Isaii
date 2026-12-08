@@ -93,7 +93,7 @@ export default function LandingPage() {
           </div>
 
           {/* Product Dashboard Preview */}
-          <Card className="p-5 space-y-4 bg-[#faf8f4] text-slate-900 dark:bg-[#0c0f14] dark:text-zinc-100">
+          <Card className="p-5 space-y-4 app-canvas text-slate-900 dark:bg-[#0c0f14] dark:text-zinc-100">
             <div className="flex items-center justify-between border-b border-stone-200 dark:border-zinc-800 pb-3">
               <div className="flex items-center gap-2">
                 <Factory className="w-4 h-4 text-[#14532d]" />
@@ -103,7 +103,7 @@ export default function LandingPage() {
             </div>
             <div className="grid sm:grid-cols-2 gap-2.5">
               {workflowSteps.map((step, idx) => (
-                <div key={step} className="p-2.5 rounded-lg bg-white dark:bg-[#131820] border border-stone-200 dark:border-zinc-800 flex items-center gap-2 text-xs font-medium">
+                <div key={step} className="p-2.5 rounded-lg bg-white  border border-stone-200 dark:border-zinc-800 flex items-center gap-2 text-xs font-medium">
                   <span className="w-5 h-5 rounded-full bg-emerald-100 text-[#14532d] flex items-center justify-center font-bold text-[11px] shrink-0">
                     {idx + 1}
                   </span>
@@ -111,7 +111,7 @@ export default function LandingPage() {
                 </div>
               ))}
             </div>
-            <div className="p-3 rounded-lg bg-white dark:bg-[#131820] border border-stone-200 dark:border-zinc-800 text-xs flex items-center justify-between">
+            <div className="p-3 rounded-lg bg-white  border border-stone-200 dark:border-zinc-800 text-xs flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Boxes className="w-4 h-4 text-[#14532d]" />
                 <span>BOM Reservation + Stage Dependencies + Deterministic Payroll</span>
@@ -147,7 +147,7 @@ export default function LandingPage() {
       </section>
 
       {/* Supported Role Workspaces */}
-      <section className="py-12 px-4 sm:px-6 bg-white dark:bg-[#131820] border-t border-stone-200 dark:border-zinc-800">
+      <section className="py-12 px-4 sm:px-6 bg-white  border-t border-stone-200 dark:border-zinc-800">
         <div className="max-w-6xl mx-auto">
           <div className="max-w-2xl mb-6">
             <h2 className="text-xl font-bold">Role-Based Workspaces for Every Stakeholder</h2>
@@ -163,7 +163,7 @@ export default function LandingPage() {
               { role: 'Customer', desc: 'Product catalogue, custom bulk orders, quotation confirmation, live tracking, and QR verification.' },
               { role: 'Supplier', desc: 'Raw material catalogue, purchase request bids, delivery updates, and supply history.' },
             ].map((item) => (
-              <Card key={item.role} className="space-y-1.5 bg-[#faf8f4] dark:bg-[#0c0f14]">
+              <Card key={item.role} className="space-y-1.5 app-canvas dark:bg-[#0c0f14]">
                 <div className="font-bold text-sm text-[#14532d] dark:text-emerald-400">{item.role}</div>
                 <p className="text-slate-600 dark:text-zinc-400 leading-relaxed">{item.desc}</p>
               </Card>

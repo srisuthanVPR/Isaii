@@ -98,9 +98,9 @@ async function clearDemoCollections() {
   ]);
 }
 
-async function seedAll() {
+async function seedAll({ clearExisting = true } = {}) {
   console.log('[Seed] Seeding GramaForge AI demonstration dataset...');
-  await clearDemoCollections();
+  if (clearExisting) await clearDemoCollections();
 
   // 1. 3 Rural Textile Manufacturing Clusters
   const clusters = await Cluster.create([
@@ -687,6 +687,17 @@ async function seedAll() {
     rationale: 'Matches Erode cluster tailoring skills; profit is estimated pending sales.',
     isDemoData: true,
   });
+
+  await WasteMaterial.insertMany([
+    {
+      clusterId: clusters[1]._id, wasteCode: 'SAMPLE-WST-KNC-01', materialType: 'silk_scraps',
+      name: 'Silk sari border offcuts', quantityKg: 8.4, reusableKg: 6.2, qualityGrade: 'A', isDemoData: true,
+    },
+    {
+      clusterId: clusters[2]._id, wasteCode: 'SAMPLE-WST-MDU-01', materialType: 'yarn_ends',
+      name: 'Natural-dye yarn ends', quantityKg: 5.7, reusableKg: 4.1, qualityGrade: 'B', isDemoData: true,
+    },
+  ]);
 
   // 13. Digital Twin & Digital Product Passport
   await DigitalTwinSimulation.create({

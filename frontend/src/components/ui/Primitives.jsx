@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { clsx } from 'clsx';
 
 export function Card({ className, children }) {
@@ -22,10 +22,10 @@ export function Badge({ variant = 'default', className, children }) {
 
 export function Button({ variant = 'primary', size = 'md', className, children, ...props }) {
   const variants = {
-    primary: 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm',
+    primary: 'app-primary shadow-sm',
     secondary: 'bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-100',
     outline: 'border border-slate-300 dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200',
-    danger: 'bg-rose-600 hover:bg-rose-700 text-white',
+    danger: 'bg-red-700 hover:bg-red-800 text-white',
   };
   const sizes = {
     sm: 'px-3 py-1.5 text-xs',
@@ -45,6 +45,29 @@ export function Button({ variant = 'primary', size = 'md', className, children, 
       {children}
     </button>
   );
+}
+
+export function AnimatedNumber({ value }) {
+  const [display, setDisplay] = useState(value);
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setDisplay(value);
+      return undefined;
+    }
+    let start;
+    let frame;
+    const advance = (time) => {
+      start ??= time;
+      const progress = Math.min((time - start) / 500, 1);
+      setDisplay(Math.round(value * (1 - (1 - progress) ** 3)));
+      if (progress < 1) frame = requestAnimationFrame(advance);
+    };
+    frame = requestAnimationFrame(advance);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+
+  return <span aria-label={value.toLocaleString('en-IN')} className="tabular-nums">{display.toLocaleString('en-IN')}</span>;
 }
 
 export function Skeleton({ className }) {

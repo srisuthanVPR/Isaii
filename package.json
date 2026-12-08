@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "concurrently --kill-others-on-fail -n FRONTEND,BACKEND,AI -c green,cyan,magenta \"npm --prefix frontend run dev\" \"npm --prefix backend run dev\" \"ai-service\\venv\\Scripts\\python.exe -m uvicorn main:app --app-dir ai-service --host 127.0.0.1 --port 8000 --reload\"",
     "dev:all": "concurrently -n FRONTEND,BACKEND,AI -c green,cyan,magenta \"npm --prefix frontend run dev\" \"npm --prefix backend run dev\" \"ai-service\\venv\\Scripts\\python.exe -m uvicorn main:app --app-dir ai-service --host 127.0.0.1 --port 8000 --reload\"",
+    "demo": "node backend/seeds/run-sample.js",
     "setup": "powershell -ExecutionPolicy Bypass -File ./setup.ps1",
     "seed": "npm --prefix backend run seed",
     "test:ai": "ai-service\\venv\\Scripts\\python.exe -m pytest ai-service/tests -v",

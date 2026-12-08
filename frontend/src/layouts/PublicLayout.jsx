@@ -20,11 +20,11 @@ export default function PublicLayout() {
       : '/login';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#faf8f4] dark:bg-[#0c0f14]">
-      <header className="border-b border-stone-200 dark:border-zinc-800 bg-white dark:bg-[#131820] sticky top-0 z-30">
+    <div className="min-h-screen flex flex-col app-canvas">
+      <header className="border-b app-surface sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-[#14532d] text-white flex items-center justify-center font-bold border border-amber-500/40">
+            <div className="w-9 h-9 rounded-lg brand-mark flex items-center justify-center font-bold">
               GF
             </div>
             <div>

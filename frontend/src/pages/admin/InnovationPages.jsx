@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { Bot, CheckCircle2, Coins, Cpu, Download, GitBranch, Play, Recycle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { Card, Badge, Button } from '../../components/ui/Primitives';
+import { Card, Badge, Button, Skeleton } from '../../components/ui/Primitives';
 
 export function ProfitSimulatorPage() {
   const { toast } = useToast();
@@ -398,6 +399,14 @@ export function DigitalTwinPage() {
     deliveryDeadlineDays: 10,
   });
   const [latest, setLatest] = useState(null);
+  const [scenarios, setScenarios] = useState([]);
+  const [comparisonId, setComparisonId] = useState('');
+  const comparison = scenarios.find((scenario) => scenario._id === comparisonId);
+  const stageDetails = latest ? [
+    ['Material intake', latest.parameters?.availableMaterialUnits, ' units available in the scenario'],
+    ['Production', latest.parameters?.artisanCount, ' artisans assigned in the scenario'],
+    ['Quality and dispatch', latest.simulatedResult?.expectedOutput, ' units expected to be completed'],
+  ] : [];
 
   const runSim = async (e) => {
     if (e) e.preventDefault();
@@ -406,6 +415,8 @@ export function DigitalTwinPage() {
     try {
       const res = await api.post('/simulation/digital-twin', { ...params, ...(isSuperAdmin ? { clusterId } : {}) });
       setLatest(res.data.data);
+      setScenarios((existing) => [res.data.data, ...existing].slice(0, 30));
+      setComparisonId('');
       toast('Digital twin simulation completed.', 'success');
     } catch (err) {
       toast(err.response?.data?.message || 'Could not confirm the simulation. Refresh before retrying.', 'error');
@@ -416,7 +427,9 @@ export function DigitalTwinPage() {
 
   useEffect(() => {
     api.get('/simulation/digital-twin').then((r) => {
-      if (r.data.data?.length) setLatest(r.data.data[0]);
+      const saved = r.data.data || [];
+      setScenarios((existing) => existing.length ? existing : saved);
+      setLatest((selected) => selected || saved[0] || null);
     }).catch(() => toast('Could not load recent simulations.', 'error'));
   }, []);
 
@@ -424,7 +437,7 @@ export function DigitalTwinPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2"><Cpu className="w-5 h-5 text-emerald-600" /> Manufacturing Digital Twin (SimPy)</h1>
-        <p className="text-xs text-slate-500">Discrete-event simulation comparing baseline production plan vs disrupted real-world scenarios.</p>
+        <p className="text-xs text-slate-500">Compare production scenarios. Results are simulated and saved separately from inventory and production records.</p>
       </div>
 
       <div className="grid lg:grid-cols-3 gap-5">
@@ -439,6 +452,12 @@ export function DigitalTwinPage() {
                 </select>
               </label>
             )}
+            <label className="col-span-2 text-xs font-medium">
+              Scenario name
+              <input required maxLength={120} value={params.simulationName}
+                onChange={(event) => setParams({ ...params, simulationName: event.target.value })}
+                className="mt-1 w-full rounded-lg border px-2.5 py-1.5 text-sm" />
+            </label>
             {[
               ['artisanCount', 'Artisans'],
               ['demandUnits', 'Demand Units'],
@@ -447,15 +466,17 @@ export function DigitalTwinPage() {
               ['machineAvailabilityPercent', 'Machine Avail %'],
               ['artisanAbsenceRatePercent', 'Absence Rate %'],
               ['defectRatePercent', 'Defect Rate %'],
+              ['delayProbabilityPercent', 'Delay probability %'],
+              ['materialShortageUnits', 'Material shortage units'],
               ['deliveryDeadlineDays', 'Deadline (Days)'],
             ].map(([k, lbl]) => (
               <div key={k}>
-                <label className="block text-xs font-medium mb-1">{lbl}</label>
-                <input type="number" value={params[k]} onChange={(e) => setParams({ ...params, [k]: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 bg-transparent text-sm" />
+                <label htmlFor={`twin-${k}`} className="block text-xs font-medium mb-1">{lbl}</label>
+                <input id={`twin-${k}`} type="number" required min={0} step={k.endsWith('Percent') ? 'any' : 1} value={params[k]} onChange={(e) => setParams({ ...params, [k]: Number(e.target.value) })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 bg-transparent text-sm" />
               </div>
             ))}
             <div className="col-span-2 pt-2">
-              <Button type="submit" disabled={running} className="w-full"><Play className="w-4 h-4" /> {running ? 'Running?' : 'Run Simulation'}</Button>
+              <Button type="submit" disabled={running} className="w-full"><Play className="w-4 h-4" /> {running ? 'Running simulation?' : 'Run Simulation'}</Button>
             </div>
           </form>
         </Card>
@@ -491,6 +512,40 @@ export function DigitalTwinPage() {
               </div>
             </div>
 
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-medium">
+                Saved scenario
+                <select value={latest._id} onChange={(e) => {
+                  setLatest(scenarios.find((scenario) => scenario._id === e.target.value));
+                  setComparisonId('');
+                }} className="mt-1 w-full rounded-lg border p-2 text-sm">
+                  {scenarios.map((scenario) => <option key={scenario._id} value={scenario._id}>{scenario.simulationName}</option>)}
+                </select>
+              </label>
+              <label className="text-xs font-medium">
+                Compare with
+                <select value={comparisonId} onChange={(e) => setComparisonId(e.target.value)} className="mt-1 w-full rounded-lg border p-2 text-sm">
+                  <option value="">Baseline only</option>
+                  {scenarios.filter((scenario) => scenario._id !== latest._id && scenario.clusterId === latest.clusterId)
+                    .map((scenario) => <option key={scenario._id} value={scenario._id}>{scenario.simulationName}</option>)}
+                </select>
+              </label>
+            </div>
+            <ol aria-label="Simulated material and production flow" className="grid gap-2 sm:grid-cols-3">
+              {stageDetails.map(([title, value, unit]) => (
+                <li key={title} className="app-canvas rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                  <details>
+                    <summary className="cursor-pointer text-sm font-semibold">{title}</summary>
+                    <p className="mt-2 text-xs text-slate-500">{value ?? 'Unavailable'}{value != null && unit}</p>
+                  </details>
+                </li>
+              ))}
+            </ol>
+            {comparison && (
+              <p className="app-canvas rounded-lg p-3 text-sm">
+                <strong>{comparison.simulationName}</strong> projected {comparison.simulatedResult?.expectedOutput ?? 'an unavailable number of'} units in {comparison.simulatedResult?.estimatedDays ?? 'an unavailable number of'} days.
+              </p>
+            )}
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={latest.simulatedResult?.dailyProgressSeries || []}>
@@ -499,8 +554,8 @@ export function DigitalTwinPage() {
                   <YAxis tick={{ fontSize: 11 }} />
                   <Tooltip />
                   <Legend />
-                  <Line type="monotone" dataKey="baselineCumulative" stroke="#94a3b8" strokeDasharray="4 4" name="Baseline Plan" />
-                  <Line type="monotone" dataKey="simulatedCumulative" stroke="#059669" strokeWidth={2} name="Simulated Plan" />
+                  <Line type="monotone" dataKey="baselineCumulative" stroke="var(--muted)" strokeDasharray="4 4" name="Baseline Plan" />
+                  <Line type="monotone" dataKey="simulatedCumulative" stroke="var(--primary)" strokeWidth={2} name="Simulated Plan" />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -524,11 +579,40 @@ export function AgentControlCentrePage() {
   const [overview, setOverview] = useState({ agents: [], logs: [], recommendations: [], aiServiceHealth: {} });
   const [approvals, setApprovals] = useState([]);
   const [running, setRunning] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [forecast, setForecast] = useState(null);
+  const [forecastBusy, setForecastBusy] = useState(false);
+  const [forecastError, setForecastError] = useState('');
+
+  const loadForecast = async () => {
+    setForecastBusy(true);
+    setForecastError('');
+    try {
+      const { data } = await api.get('/analytics/demand-forecast');
+      setForecast(data.data);
+    } catch (err) {
+      setForecastError(err.response?.data?.message || 'Could not load the demand forecast.');
+    } finally {
+      setForecastBusy(false);
+    }
+  };
+  const demandSeries = forecast ? [
+    ...forecast.history.map(({ month, orders }) => ({ month, observed: orders })),
+    ...forecast.forecast.map(({ month, orders }) => ({ month, predicted: orders })),
+  ] : [];
 
   const load = async () => {
-    const [agRes, appRes] = await Promise.all([api.get('/agents'), api.get('/approvals')]);
-    setOverview(agRes.data.data || { agents: [], logs: [], recommendations: [], aiServiceHealth: {} });
-    setApprovals(appRes.data.data || []);
+    setLoadError('');
+    try {
+      const [agRes, appRes] = await Promise.all([api.get('/agents'), api.get('/approvals')]);
+      setOverview(agRes.data.data);
+      setApprovals(appRes.data.data || []);
+    } catch (err) {
+      setLoadError(err.response?.data?.message || 'Agent status and recommendations could not be loaded.');
+    } finally {
+      setLoading(false);
+    }
   };
   useEffect(() => { load(); }, []);
 
@@ -538,8 +622,8 @@ export function AgentControlCentrePage() {
       await api.post('/agents/execute', { triggerEvent: 'admin_control_centre_trigger' });
       toast('Multi-agent workflow executed', 'success');
       load();
-    } catch {
-      toast('Agent execution failed', 'error');
+    } catch (err) {
+      toast(err.response?.data?.message || 'The agent cycle could not be completed.', 'error');
     } finally {
       setRunning(false);
     }
@@ -572,6 +656,71 @@ export function AgentControlCentrePage() {
           <Play className="w-4 h-4" /> {running ? 'Running Agents...' : 'Execute Multi-Agent Cycle'}
         </Button>
       </div>
+
+      <Card className="space-y-3">
+        <h2 className="text-sm font-semibold">AI workflows</h2>
+        <nav aria-label="AI workflows" className="flex flex-wrap gap-2">
+          {[
+            ['Production optimization', '/admin/production'],
+            ['Inventory forecast', '/admin/inventory'],
+            ['Quality analysis', '/admin/quality'],
+            ['Waste reuse', '/admin/waste'],
+            ['Delivery estimates', '/admin/orders'],
+            ['Self-healing', '/admin/self-healing'],
+          ].map(([label, to]) => (
+            <Link key={to} to={to} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:border-emerald-600 dark:border-slate-700">{label}</Link>
+          ))}
+        </nav>
+      </Card>
+      <Card className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Order demand forecast</h2>
+          <Button size="sm" variant="outline" onClick={loadForecast} disabled={forecastBusy}>
+            {forecastBusy ? 'Forecasting?' : 'Forecast order demand'}
+          </Button>
+        </div>
+        {forecastError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{forecastError}</p>}
+        {forecastBusy && <div role="status" aria-label="Loading demand forecast"><Skeleton className="h-36" /></div>}
+        {!forecastBusy && !forecastError && forecast?.status === 'insufficient_history' && (
+          <p className="text-sm text-slate-500">A forecast needs orders from at least two completed months.</p>
+        )}
+        {!forecastBusy && !forecastError && forecast?.status === 'ready' && (
+          <>
+            <p className="text-xs text-slate-500">{forecast.note}</p>
+            <div className="h-52 min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={demandSeries}>
+                  <CartesianGrid stroke="var(--line)" strokeDasharray="3 3" />
+                  <XAxis dataKey="month" tick={{ fontSize: 10 }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                  <Tooltip />
+                  <Legend />
+                  <Line dataKey="observed" name="Observed orders" stroke="var(--primary)" />
+                  <Line dataKey="predicted" name="Forecast orders" stroke="var(--secondary)" strokeDasharray="4 4" />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </>
+        )}
+      </Card>
+      {loading && <div role="status" aria-label="Loading agents"><Skeleton className="h-32" /></div>}
+      {loadError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{loadError} <Button size="sm" variant="outline" onClick={load}>Retry</Button></p>}
+      {!loading && !loadError && (
+        <Card className="space-y-3">
+          <h2 className="text-sm font-semibold">Agent recommendations</h2>
+          {overview.recommendations.length === 0 && <p className="text-sm text-slate-500">No recommendations yet. Run an agent cycle to evaluate current operations.</p>}
+          {overview.recommendations.map((recommendation) => (
+            <details key={recommendation._id} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+              <summary className="cursor-pointer text-sm font-medium">{recommendation.title}</summary>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{recommendation.description}</p>
+              <div className="mt-2 flex gap-2">
+                <Badge>{recommendation.status}</Badge>
+                {recommendation.requiresApproval && <Badge variant="amber">Approval required</Badge>}
+              </div>
+            </details>
+          ))}
+        </Card>
+      )}
 
       {overview.aiServiceHealth && overview.aiServiceHealth.online === false && (
         <Card className="border-amber-300 bg-amber-50 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-200">

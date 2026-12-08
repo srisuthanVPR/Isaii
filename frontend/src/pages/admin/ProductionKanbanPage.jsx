@@ -170,7 +170,7 @@ export function ProductionPlanningPage() {
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="pendingUnits" fill="#059669" name="Pending Units" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="pendingUnits" fill="var(--primary)" name="Pending Units" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="dailyCapacity" fill="#94a3b8" name="Daily Cap" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
@@ -195,7 +195,7 @@ export function ProductionPlanningPage() {
                 <YAxis type="category" dataKey="code" width={130} tick={{ fontSize: 10 }} />
                 <Tooltip />
                 <Bar dataKey="completed" stackId="a" fill="#14532d" name="Completed Units" />
-                <Bar dataKey="remaining" stackId="a" fill="#d97706" name="Remaining Units" radius={[0, 4, 4, 0]} />
+                <Bar dataKey="remaining" stackId="a" fill="var(--warning)" name="Remaining Units" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

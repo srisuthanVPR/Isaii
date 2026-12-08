@@ -64,7 +64,7 @@ export function QualityInspectionAdminPage() {
                   <XAxis dataKey="category" tick={{ fontSize: 10 }} />
                   <YAxis tick={{ fontSize: 10 }} />
                   <Tooltip />
-                  <Bar dataKey="count" fill="#d97706" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="count" fill="var(--warning)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

@@ -131,7 +131,7 @@ export default function ActionCentrePage() {
             ))}
           </div>
           {assistantRes && (
-            <div className="p-3 rounded-lg bg-[#faf8f4] dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs space-y-2">
+            <div className="p-3 rounded-lg app-canvas dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs space-y-2">
               <div className="font-semibold text-[#14532d] dark:text-emerald-400">{assistantRes.answer}</div>
               {assistantRes.records?.length > 0 && (
                 <div className="text-[11px] text-slate-500">

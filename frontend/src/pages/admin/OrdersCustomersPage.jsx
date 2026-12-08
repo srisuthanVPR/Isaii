@@ -151,7 +151,7 @@ export function OrdersPage() {
             </div>
           </form>
           {feasibility && (
-            <div className="mt-4 p-4 rounded-xl bg-[#faf8f4] dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs space-y-3">
+            <div className="mt-4 p-4 rounded-xl app-canvas dark:bg-zinc-900 border border-stone-200 dark:border-zinc-800 text-xs space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <div className="font-bold text-sm">Order Feasibility Analysis: {feasibility.productName} ({feasibility.quantity} units)</div>
                 <Badge variant={feasibility.feasibilityStatus === 'Feasible' ? 'emerald' : feasibility.feasibilityStatus === 'Not currently feasible' ? 'rose' : 'amber'}>
