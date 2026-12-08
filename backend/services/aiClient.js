@@ -37,25 +37,27 @@ const callAiService = async (endpoint, payload, fallbackFn) => {
   }
 };
 
+const isAiHealthResponse = (data) => data?.service === 'gramaforge-ai-service' && data.status === 'ok';
+
 const checkAiHealth = async () => {
-  const timeout = 3000;
-  let health;
+  const timeout = env.isVercel ? 8000 : 3000;
+  const options = { timeout, signal: AbortSignal.timeout(timeout) };
+  let authError;
   try {
-    const { data } = await aiHttp.get('/health', { timeout, signal: AbortSignal.timeout(timeout) });
-    if (data?.service !== 'gramaforge-ai-service' || data.status !== 'ok') {
-      return { online: false, authenticated: false, error: 'Unexpected AI health response' };
-    }
-    health = data;
+    const { data } = await aiHttp.get('/ai/health', { ...options, headers: authenticatedHeaders() });
+    if (isAiHealthResponse(data)) return { ...data, online: true, authenticated: true };
+    authError = 'Unexpected authenticated AI health response';
   } catch (err) {
-    return { online: false, authenticated: false, error: describeFailure(err) };
+    authError = describeFailure(err);
   }
 
+  if (options.signal.aborted) return { online: false, authenticated: false, error: authError };
   try {
-    const { data } = await aiHttp.get('/ai/health', { timeout, signal: AbortSignal.timeout(timeout), headers: authenticatedHeaders() });
-    const authenticated = data?.service === 'gramaforge-ai-service' && data.status === 'ok';
-    return { ...health, online: true, authenticated };
+    const { data } = await aiHttp.get('/health', options);
+    if (isAiHealthResponse(data)) return { ...data, online: true, authenticated: false, authError };
+    return { online: false, authenticated: false, error: 'Unexpected AI health response' };
   } catch (err) {
-    return { ...health, online: true, authenticated: false, authError: describeFailure(err) };
+    return { online: false, authenticated: false, error: describeFailure(err) };
   }
 };
 

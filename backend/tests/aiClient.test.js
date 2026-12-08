@@ -4,12 +4,24 @@ jest.mock('../config/env', () => ({ aiTimeoutMs: 250, aiServiceApiKey: 'test-key
 
 let upstream;
 let callAiService;
+let checkAiHealth;
+let healthRequests;
 let observedRequests = 0;
 
 beforeAll(async () => {
   upstream = http.createServer((req, res) => {
     observedRequests += 1;
     req.resume();
+    if (req.url.endsWith('/health')) {
+      healthRequests.push(req.url);
+      if (req.url === '/ai/health' && req.headers['x-ai-service-key'] !== 'test-key') {
+        res.writeHead(401).end();
+      } else {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ service: 'gramaforge-ai-service', status: 'ok' }));
+      }
+      return;
+    }
     if (req.url === '/ai/unauthorized') {
       res.writeHead(401).end('private upstream detail');
       return;
@@ -24,7 +36,7 @@ beforeAll(async () => {
     upstream.listen(0, '127.0.0.1', resolve);
   });
   require('../config/env').aiServiceUrl = 'http://127.0.0.1:' + upstream.address().port;
-  ({ callAiService } = require('../services/aiClient'));
+  ({ callAiService, checkAiHealth } = require('../services/aiClient'));
 });
 
 afterAll(async () => {
@@ -51,4 +63,25 @@ test('AI errors without a fallback expose only safe upstream status information'
     message: 'AI service returned HTTP 401',
     upstreamStatus: 401,
   });
+});
+
+
+test('Healthy AI is confirmed with one authenticated probe', async () => {
+  healthRequests = [];
+  await expect(checkAiHealth()).resolves.toMatchObject({ online: true, authenticated: true });
+  expect(healthRequests).toEqual(['/ai/health']);
+});
+
+test('A rejected AI credential reports public reachability without authentication', async () => {
+  const env = require('../config/env');
+  healthRequests = [];
+  env.aiServiceApiKey = 'invalid-test-key';
+  try {
+    await expect(checkAiHealth()).resolves.toMatchObject({
+      online: true, authenticated: false, authError: 'AI service returned HTTP 401',
+    });
+    expect(healthRequests).toEqual(['/ai/health', '/health']);
+  } finally {
+    env.aiServiceApiKey = 'test-key';
+  }
 });

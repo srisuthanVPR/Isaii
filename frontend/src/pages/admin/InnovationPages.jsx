@@ -561,7 +561,11 @@ export function AgentControlCentrePage() {
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2"><Bot className="w-5 h-5 text-emerald-600" /> Multi-Agent AI Control Centre</h1>
           <p className="text-xs text-slate-500">
-            LangGraph orchestrated agents • Python AI Service: <strong>{overview.aiServiceHealth?.online ? 'Online (http://127.0.0.1:8000)' : 'Unavailable — Deterministic Fallback Mode'}</strong>
+            LangGraph orchestrated agents • Python AI Service: <strong>{overview.aiServiceHealth?.authenticated
+              ? 'Online and authenticated'
+              : overview.aiServiceHealth?.online
+                ? 'Online, authentication unavailable'
+                : overview.aiServiceHealth?.online === false ? 'Unavailable (backend fallback active)' : 'Checking service status'}</strong>
           </p>
         </div>
         <Button onClick={triggerAgents} disabled={running}>
