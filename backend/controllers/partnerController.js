@@ -1,4 +1,4 @@
-const { Artisan, Customer, Supplier, Product, User } = require('../models');
+const { Artisan, Cluster, Customer, Supplier, Product, User } = require('../models');
 const { ApiError, asyncHandler } = require('../middleware/errorHandler');
 const { getPagination, sendSuccess } = require('../utils/response');
 const { logAudit } = require('../services/auditService');
@@ -8,7 +8,8 @@ exports.listArtisans = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
   const filter = {};
   if (req.effectiveClusterId) filter.clusterId = req.effectiveClusterId;
-  if (req.user.role === 'artisan' && req.artisanProfile) {
+  if (req.user.role === 'artisan') {
+    if (!req.artisanProfile) throw new ApiError(403, 'Artisan profile required');
     filter._id = req.artisanProfile._id;
   }
   if (req.query.skill) filter.skills = { $in: [req.query.skill] };
@@ -29,7 +30,8 @@ exports.listArtisans = asyncHandler(async (req, res) => {
 
 exports.createArtisan = asyncHandler(async (req, res) => {
   const clusterId = req.effectiveClusterId || req.body.clusterId;
-  if (!clusterId) throw new ApiError(400, 'clusterId is required');
+  if (!clusterId) throw new ApiError(400, 'Select a cluster for the artisan');
+  if (!(await Cluster.exists({ _id: clusterId }))) throw new ApiError(404, 'Artisan cluster was not found');
 
   const { fullName, email, password, phone, village, skills, skillLevel, wageType, dailyWageRate, pieceRatePerUnit, dailyCapacityUnits } =
     req.body;
@@ -104,7 +106,8 @@ exports.updateArtisan = asyncHandler(async (req, res) => {
 exports.listCustomers = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
   const filter = {};
-  if (req.user.role === 'customer' && req.customerProfile) {
+  if (req.user.role === 'customer') {
+    if (!req.customerProfile) throw new ApiError(403, 'Customer profile required');
     filter._id = req.customerProfile._id;
   } else if (req.effectiveClusterId) {
     filter.$or = [{ clusterId: req.effectiveClusterId }, { clusterId: null }];
@@ -129,7 +132,8 @@ exports.createCustomer = asyncHandler(async (req, res) => {
 // ---- Suppliers ----
 exports.listSuppliers = asyncHandler(async (req, res) => {
   const filter = {};
-  if (req.user.role === 'supplier' && req.supplierProfile) {
+  if (req.user.role === 'supplier') {
+    if (!req.supplierProfile) throw new ApiError(403, 'Supplier profile required');
     filter._id = req.supplierProfile._id;
   }
   const suppliers = await Supplier.find(filter).sort({ name: 1 }).lean();
@@ -142,9 +146,8 @@ exports.updateSupplierCatalogue = asyncHandler(async (req, res) => {
   if (req.user.role === 'supplier' && String(supplier.userId) !== String(req.user._id)) {
     throw new ApiError(403, 'Can only edit your own supplier catalogue');
   }
-  if (Array.isArray(req.body.catalogue)) {
-    supplier.catalogue = req.body.catalogue;
-  }
+  if (!Array.isArray(req.body.catalogue)) throw new ApiError(400, 'Provide a catalogue array');
+  supplier.catalogue = req.body.catalogue;
   await supplier.save();
   return sendSuccess(res, supplier, 'Supplier catalogue updated');
 });
@@ -167,7 +170,8 @@ exports.listProducts = asyncHandler(async (req, res) => {
 
 exports.createProduct = asyncHandler(async (req, res) => {
   const clusterId = req.effectiveClusterId || req.body.clusterId;
-  if (!clusterId) throw new ApiError(400, 'clusterId is required');
+  if (!clusterId) throw new ApiError(400, 'Select a cluster for the product');
+  if (!(await Cluster.exists({ _id: clusterId }))) throw new ApiError(404, 'Product cluster was not found');
 
   const product = await Product.create({
     ...req.body,

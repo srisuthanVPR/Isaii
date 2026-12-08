@@ -8,8 +8,9 @@ const DB_VERSION = 1;
  * Stores ONLY non-sensitive operational data (assigned tasks, queued attendance/production logs, sync timestamps).
  * Never stores passwords, long-lived auth tokens, or sensitive payroll bank records.
  */
-async function getDb() {
-  return openDB(DB_NAME, DB_VERSION, {
+async function getDb(userId) {
+  if (!userId) throw new Error('An artisan account is required for offline storage');
+  return openDB(DB_NAME + '_' + userId, DB_VERSION, {
     upgrade(db) {
       if (!db.objectStoreNames.contains('tasks')) {
         db.createObjectStore('tasks', { keyPath: '_id' });
@@ -24,8 +25,8 @@ async function getDb() {
   });
 }
 
-export async function cacheAssignedTasks(tasks = []) {
-  const db = await getDb();
+export async function cacheAssignedTasks(userId, tasks = []) {
+  const db = await getDb(userId);
   const tx = db.transaction(['tasks', 'meta'], 'readwrite');
   await tx.objectStore('tasks').clear();
   for (const t of tasks) {
@@ -35,13 +36,13 @@ export async function cacheAssignedTasks(tasks = []) {
   await tx.done;
 }
 
-export async function getCachedTasks() {
-  const db = await getDb();
+export async function getCachedTasks(userId) {
+  const db = await getDb(userId);
   return db.getAll('tasks');
 }
 
-export async function enqueueOfflineOperation(type, payload) {
-  const db = await getDb();
+export async function enqueueOfflineOperation(userId, type, payload) {
+  const db = await getDb(userId);
   const idempotencyKey = `offline-${type}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const item = {
     idempotencyKey,
@@ -54,13 +55,13 @@ export async function enqueueOfflineOperation(type, payload) {
   return item;
 }
 
-export async function getPendingQueue() {
-  const db = await getDb();
+export async function getPendingQueue(userId) {
+  const db = await getDb(userId);
   return db.getAll('syncQueue');
 }
 
-export async function clearSyncedQueueItems(keys = []) {
-  const db = await getDb();
+export async function clearSyncedQueueItems(userId, keys = []) {
+  const db = await getDb(userId);
   const tx = db.transaction('syncQueue', 'readwrite');
   for (const k of keys) {
     await tx.store.delete(k);
@@ -68,8 +69,8 @@ export async function clearSyncedQueueItems(keys = []) {
   await tx.done;
 }
 
-export async function getLastSyncedAt() {
-  const db = await getDb();
+export async function getLastSyncedAt(userId) {
+  const db = await getDb(userId);
   const row = await db.get('meta', 'lastSyncedAt');
   return row?.value || null;
 }

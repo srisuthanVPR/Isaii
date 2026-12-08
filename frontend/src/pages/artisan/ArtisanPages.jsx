@@ -19,11 +19,11 @@ export function ArtisanDashboardPage() {
       api.get('/production/tasks').then((r) => {
         const list = r.data.data || [];
         setTasks(list);
-        cacheAssignedTasks(list).catch(() => {});
+        cacheAssignedTasks(user._id, list).catch(() => {});
       }).catch(() => {});
       api.get('/payments').then((r) => setPayments(r.data.data || [])).catch(() => {});
     } else {
-      getCachedTasks().then(setTasks).catch(() => {});
+      getCachedTasks(user._id).then(setTasks).catch(() => {});
     }
   }, [isOnline]);
 
@@ -78,6 +78,7 @@ export function ArtisanDashboardPage() {
 
 export function ArtisanTasksProductionPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
   const { isOnline, queueAction, pendingCount } = useOfflineSync();
   const [tasks, setTasks] = useState([]);
   const [queuedOps, setQueuedOps] = useState([]);
@@ -85,14 +86,14 @@ export function ArtisanTasksProductionPage() {
   const [issueText, setIssueText] = useState('');
 
   const load = () => {
-    getPendingQueue().then(setQueuedOps).catch(() => {});
+    getPendingQueue(user._id).then(setQueuedOps).catch(() => {});
     if (isOnline) {
       api.get('/production/tasks').then((r) => {
         setTasks(r.data.data || []);
-        cacheAssignedTasks(r.data.data || []).catch(() => {});
+        cacheAssignedTasks(user._id, r.data.data || []).catch(() => {});
       });
     } else {
-      getCachedTasks().then(setTasks);
+      getCachedTasks(user._id).then(setTasks);
     }
   };
   useEffect(() => { load(); }, [isOnline, pendingCount]);

@@ -1,5 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const {
+  Cluster,
+  Order,
   RawMaterial,
   InventoryTransaction,
   MaterialReservation,
@@ -38,7 +40,8 @@ exports.listMaterials = asyncHandler(async (req, res) => {
 
 exports.createMaterial = asyncHandler(async (req, res) => {
   const clusterId = req.effectiveClusterId || req.body.clusterId;
-  if (!clusterId) throw new ApiError(400, 'clusterId is required');
+  if (!clusterId) throw new ApiError(400, 'Select a cluster for the raw material');
+  if (!(await Cluster.exists({ _id: clusterId }))) throw new ApiError(404, 'Raw material cluster was not found');
 
   const material = await RawMaterial.create({
     ...req.body,
@@ -91,7 +94,8 @@ exports.listTransactions = asyncHandler(async (req, res) => {
 });
 
 exports.reserveMaterial = asyncHandler(async (req, res) => {
-  const clusterId = req.effectiveClusterId || req.body.clusterId;
+  const clusterId = req.effectiveClusterId
+    || (await Order.findById(req.body.orderId).select('clusterId').lean())?.clusterId;
   const reservation = await reserveMaterialForOrder({
     clusterId,
     orderId: req.body.orderId,

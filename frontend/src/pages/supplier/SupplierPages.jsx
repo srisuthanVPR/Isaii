@@ -22,25 +22,38 @@ export function SupplierDashboardPage() {
 }
 
 export function SupplierCataloguePage() {
-  const { profile, toast: _unused } = useAuth();
+  const { profile } = useAuth();
   const { toast } = useToast();
   const [catalogue, setCatalogue] = useState([]);
+  const [catalogueReady, setCatalogueReady] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [newItem, setNewItem] = useState({ materialName: '', unit: 'kg', unitPrice: 280, leadTimeDays: 3, availableStock: 500 });
 
   useEffect(() => {
     api.get('/suppliers').then((r) => {
       const me = (r.data.data || [])[0];
-      if (me) setCatalogue(me.catalogue || []);
-    });
-  }, []);
+      if (!me || me._id !== profile?._id) throw new Error('Supplier catalogue is unavailable');
+      setCatalogue(me.catalogue || []);
+      setCatalogueReady(true);
+    }).catch((error) => toast(error.response?.data?.message || 'Could not load your catalogue. Reload the page to try again.', 'error'));
+  }, [profile?._id, toast]);
 
   const addItem = async (e) => {
     e.preventDefault();
-    if (!profile?._id) return;
+    if (!profile?._id || !catalogueReady || saving) return;
     const updated = [...catalogue, newItem];
-    await api.put(`/suppliers/${profile._id}/catalogue`, { catalogue: updated });
-    setCatalogue(updated);
-    toast('Catalogue updated', 'success');
+    setSaving(true);
+    try {
+      const { data } = await api.put(`/suppliers/${profile._id}/catalogue`, { catalogue: updated });
+      setCatalogue(data.data.catalogue);
+      setNewItem((current) => ({ ...current, materialName: '' }));
+      toast('Catalogue updated', 'success');
+    } catch (error) {
+      toast(error.response?.data?.message || 'Could not confirm the catalogue update. Reload the page before retrying.', 'error');
+      setCatalogueReady(false);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -51,7 +64,7 @@ export function SupplierCataloguePage() {
           <input required placeholder="Material Name" value={newItem.materialName} onChange={(e) => setNewItem({ ...newItem, materialName: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-transparent text-sm" />
           <input required type="number" placeholder="Price/unit" value={newItem.unitPrice} onChange={(e) => setNewItem({ ...newItem, unitPrice: Number(e.target.value) })} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-transparent text-sm" />
           <input required type="number" placeholder="Stock" value={newItem.availableStock} onChange={(e) => setNewItem({ ...newItem, availableStock: Number(e.target.value) })} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-transparent text-sm" />
-          <Button type="submit">Add Material</Button>
+          <Button type="submit" disabled={!catalogueReady || saving}>Add Material</Button>
         </form>
       </Card>
       <div className="grid sm:grid-cols-2 gap-3">

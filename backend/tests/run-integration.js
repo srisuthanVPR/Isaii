@@ -9,6 +9,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const backendDir = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
 const withLocalAi = args.includes('--with-local-ai');
+const browser = args.includes('--browser');
 
 function childExit(child) {
   return new Promise((resolve, reject) => {
@@ -64,6 +65,8 @@ async function runJest(uri) {
   const testEnv = {
     ...process.env,
     NODE_ENV: 'test',
+    JWT_SECRET: randomBytes(32).toString('hex'),
+    GRAMAFORGE_TEMP_MONGO: browser ? '1' : '',
     VERCEL: '',
     VERCEL_ENV: '',
     MONGO_URI: uri,
@@ -103,9 +106,10 @@ async function runJest(uri) {
       console.log('Using a local FastAPI instance for the authenticated waste integration test.');
     }
 
-    const child = spawn(process.execPath, [
+    const command = browser ? [path.join(__dirname, 'browser-smoke.js')] : [
       require.resolve('jest/bin/jest'), '--runInBand', ...args.filter((arg) => arg !== '--with-local-ai'),
-    ], { cwd: backendDir, env: testEnv, stdio: 'inherit' });
+    ];
+    const child = spawn(process.execPath, command, { cwd: backendDir, env: testEnv, stdio: 'inherit' });
     return (await childExit(child)) ?? 1;
   } finally {
     if (ai?.pid && ai.exitCode === null && ai.signalCode === null) ai.kill();
@@ -114,6 +118,7 @@ async function runJest(uri) {
 }
 
 async function main() {
+  if (browser && process.env.MONGO_TEST_URI) throw new Error('Browser tests require temporary MongoDB. Unset MONGO_TEST_URI.');
   if (process.env.MONGO_TEST_URI) return runJest(process.env.MONGO_TEST_URI);
 
   // The only directory removed below is the absolute directory created by mkdtemp.

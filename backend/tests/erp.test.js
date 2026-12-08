@@ -32,6 +32,7 @@ const {
   Product,
   Customer,
   Artisan,
+  Supplier,
   CollaborationRequest,
 } = require('../models');
 
@@ -41,6 +42,7 @@ let erodeAdminToken;
 let kanchiAdminToken;
 let artisan1Token;
 let customer1Token;
+let supplier1Token;
 
 beforeAll(async () => {
   const testUri = process.env.MONGO_TEST_URI;
@@ -60,6 +62,7 @@ beforeAll(async () => {
   kanchiAdminToken = await loginAs('admin.kanchi@gramaforge.demo');
   artisan1Token = await loginAs('artisan1@gramaforge.demo');
   customer1Token = await loginAs('customer1@gramaforge.demo');
+  supplier1Token = await loginAs('supplier1@gramaforge.demo');
 }, 60000);
 
 afterAll(async () => {
@@ -74,6 +77,27 @@ afterAll(async () => {
 });
 
 describe('GramaForge AI ERP End-to-End & Security Tests', () => {
+  test.each(['/api/artisans', '/api/products', '/api/inventory'])('Cluster-scoped creation validates the selected cluster at %s', async (route) => {
+    const auth = { Authorization: 'Bearer ' + superAdminToken };
+    await request(app).post(route).set(auth).send({}).expect(400);
+    await request(app).post(route).set(auth).send({ clusterId: String(new mongoose.Types.ObjectId()) }).expect(404);
+  });
+  test('Suppliers can read and update their own catalogue and malformed updates leave it intact', async () => {
+    const auth = { Authorization: 'Bearer ' + supplier1Token };
+    const list = await request(app).get('/api/suppliers').set(auth).expect(200);
+    expect(list.body.data).toHaveLength(1);
+    const [own] = list.body.data;
+    const other = await Supplier.findOne({ _id: { $ne: own._id } });
+    const route = '/api/suppliers/' + own._id + '/catalogue';
+    await request(app).put(route).set(auth).send({ catalogue: {} }).expect(400);
+    await request(app).put('/api/suppliers/' + other._id + '/catalogue').set(auth).send({ catalogue: [] }).expect(403);
+    const catalogue = [...own.catalogue, { materialName: 'Catalogue regression fixture', unitPrice: 25 }];
+    await request(app).put(route).set(auth).send({ catalogue }).expect(200);
+    const saved = await request(app).get('/api/suppliers').set(auth).expect(200);
+    expect(saved.body.data[0].catalogue.at(-1)).toMatchObject(catalogue.at(-1));
+    expect(saved.body.data[0].catalogue).toHaveLength(catalogue.length);
+    await request(app).put(route).set(auth).send({ catalogue: own.catalogue }).expect(200);
+  });
   test('Order demand forecast requires administrative access and keeps cluster history scoped', async () => {
     const path = '/api/analytics/demand-forecast';
     const get = (token) => request(app).get(path).set('Authorization', 'Bearer ' + token);
@@ -233,6 +257,25 @@ describe('GramaForge AI ERP End-to-End & Security Tests', () => {
       .set('Authorization', 'Bearer ' + superAdminToken);
     expect(history.body.data.some((scenario) => scenario._id === result.body.data._id)).toBe(true);
     expect(history.body.data.every((scenario) => scenario.clusterId === cluster.id)).toBe(true);
+  });
+
+  test('Super Admin optimization selects a cluster and reservations infer the order cluster', async () => {
+    const cluster = await Cluster.findOne({ code: 'CL-KNC-02' });
+    const auth = (token, path, body) => request(app).post(path).set('Authorization', 'Bearer ' + token).send(body);
+    const optimize = '/api/production/optimize';
+    expect((await auth(superAdminToken, optimize, {})).status).toBe(400);
+    expect((await auth(superAdminToken, optimize, { clusterId: String(new mongoose.Types.ObjectId()) })).status).toBe(404);
+    expect((await auth(erodeAdminToken, optimize, { clusterId: cluster.id })).status).toBe(403);
+    expect((await auth(superAdminToken, optimize, { clusterId: cluster.id })).status).toBe(200);
+
+    const order = await Order.findOne({ clusterId: cluster._id });
+    const material = await RawMaterial.findOne({ clusterId: cluster._id });
+    const reserve = '/api/inventory/reserve';
+    const body = { orderId: order.id, rawMaterialId: material.id, quantity: 1 };
+    expect((await auth(erodeAdminToken, reserve, body)).status).toBe(404);
+    const response = await auth(superAdminToken, reserve, body);
+    expect(response.status).toBe(201);
+    expect(response.body.data.clusterId).toBe(cluster.id);
   });
 
   test('Super Admin quotations and production tasks resolve their cluster without weakening tenant checks', async () => {
@@ -565,6 +608,21 @@ describe('GramaForge AI ERP End-to-End & Security Tests', () => {
       .set('Authorization', `Bearer ${superAdminToken}`);
     expect(list.status).toBe(200);
     expect(list.body.data.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test('Production writes and offline logs enforce the assigned artisan and cluster', async () => {
+    const { ProductionTask } = require('../models');
+    const cluster = await Cluster.findOne({ code: 'CL-KNC-02' });
+    const task = await ProductionTask.findOne({ clusterId: cluster._id, artisanId: { $ne: null } });
+    const previous = task.completedQuantity;
+    const send = (url, token, body) => request(app).post(url).set('Authorization', 'Bearer ' + token).send(body);
+    expect((await send('/api/production/logs', erodeAdminToken, { taskId: task.id, unitsProduced: 1 })).status).toBe(403);
+    expect((await send('/api/sync/batch', customer1Token, { operations: [] })).status).toBe(403);
+    const result = await send('/api/sync/batch', artisan1Token, {
+      operations: [{ type: 'production_log', idempotencyKey: randomUUID(), payload: { taskId: task.id, unitsProduced: 1 } }],
+    });
+    expect(result.body.data.results[0]).toMatchObject({ status: 'error', message: 'Assigned task not found' });
+    expect((await ProductionTask.findById(task.id)).completedQuantity).toBe(previous);
   });
 
   test('8. Offline Sync Batch Idempotency & Attendance Tracking', async () => {

@@ -1,4 +1,4 @@
-const { ProductionTask, ProductionLog, Attendance, Artisan, Order } = require('../models');
+const { ProductionTask, ProductionLog, Attendance, Artisan, Order, Cluster } = require('../models');
 const { ApiError, asyncHandler } = require('../middleware/errorHandler');
 const { sendSuccess } = require('../utils/response');
 const { callAiService } = require('../services/aiClient');
@@ -7,7 +7,8 @@ const { logAudit, createNotification } = require('../services/auditService');
 
 exports.listTasks = asyncHandler(async (req, res) => {
   const filter = {};
-  if (req.user.role === 'artisan' && req.artisanProfile) {
+  if (req.user.role === 'artisan') {
+    if (!req.artisanProfile) throw new ApiError(403, 'Artisan profile required');
     filter.artisanId = req.artisanProfile._id;
   } else if (req.effectiveClusterId) {
     filter.clusterId = req.effectiveClusterId;
@@ -104,6 +105,9 @@ exports.updateTask = asyncHandler(async (req, res) => {
   const { status, artisanId, difficultyReported, deadline } = req.body;
   if (status) task.status = status;
   if (artisanId !== undefined && req.user.role !== 'artisan') {
+    if (artisanId && !(await Artisan.exists({ _id: artisanId, clusterId: task.clusterId }))) {
+      throw new ApiError(404, 'Artisan was not found in the task cluster');
+    }
     task.artisanId = artisanId;
     if (task.status === 'queued' && artisanId) task.status = 'assigned';
   }
@@ -118,21 +122,25 @@ exports.updateTask = asyncHandler(async (req, res) => {
 exports.logProductionProgress = asyncHandler(async (req, res) => {
   const { taskId, unitsProduced, hoursWorked = 0, scrapGeneratedKg = 0, notes = '', source = 'web', idempotencyKey } = req.body;
 
-  if (idempotencyKey) {
-    const duplicate = await ProductionLog.findOne({ idempotencyKey }).lean();
-    if (duplicate) {
-      return sendSuccess(res, duplicate, 'Duplicate production update skipped (idempotent)');
-    }
-  }
-
   const task = await ProductionTask.findById(taskId);
   if (!task) throw new ApiError(404, 'Production task not found');
 
-  const artisanId = req.artisanProfile?._id || task.artisanId || req.body.artisanId;
-  if (!artisanId) throw new ApiError(400, 'artisanId is required');
-
-  if (req.user.role === 'artisan' && String(task.artisanId) !== String(artisanId)) {
+  if (req.user.role === 'artisan'
+    && (!req.artisanProfile || String(task.artisanId) !== String(req.artisanProfile._id))) {
     throw new ApiError(403, 'Cannot log progress for another artisan task');
+  }
+  if (req.effectiveClusterId && String(task.clusterId) !== String(req.effectiveClusterId)) {
+    throw new ApiError(403, 'Cannot log progress outside the selected cluster');
+  }
+  const artisanId = req.artisanProfile?._id || task.artisanId || req.body.artisanId;
+  if (!artisanId) throw new ApiError(400, 'Select an artisan before logging progress');
+  if (!(await Artisan.exists({ _id: artisanId, clusterId: task.clusterId }))) {
+    throw new ApiError(404, 'Artisan was not found in the task cluster');
+  }
+
+  if (idempotencyKey) {
+    const duplicate = await ProductionLog.findOne({ idempotencyKey, taskId: task._id, artisanId }).lean();
+    if (duplicate) return sendSuccess(res, duplicate, 'Duplicate production update skipped (idempotent)');
   }
 
   const units = Number(unitsProduced);
@@ -165,8 +173,9 @@ exports.logProductionProgress = asyncHandler(async (req, res) => {
 });
 
 exports.optimizeAllocation = asyncHandler(async (req, res) => {
-  const clusterId = req.effectiveClusterId || req.body.clusterId;
-  if (!clusterId) throw new ApiError(400, 'clusterId is required');
+  const clusterId = req.effectiveClusterId;
+  if (!clusterId) throw new ApiError(400, 'Select a cluster before optimizing production allocation');
+  if (!(await Cluster.exists({ _id: clusterId }))) throw new ApiError(404, 'Allocation cluster was not found');
 
   const [artisans, tasks] = await Promise.all([
     Artisan.find({ clusterId, availabilityStatus: { $in: ['available', 'busy'] } }).lean(),

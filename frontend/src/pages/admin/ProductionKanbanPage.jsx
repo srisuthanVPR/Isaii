@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Sparkles, Calendar, Plus, ShieldAlert, Cpu } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import api from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Card, Badge, Button } from '../../components/ui/Primitives';
 import { SelfHealingCentrePage, CrisisSimulatorPage } from '../innovations/PriorityOnePages';
@@ -17,6 +18,21 @@ const KANBAN_COLS = [
 
 export function ProductionPlanningPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isSuperAdmin = user.role === 'super_admin';
+  const [optimizerClusters, setOptimizerClusters] = useState([]);
+  const [optimizerClusterId, setOptimizerClusterId] = useState('');
+  const [optimizing, setOptimizing] = useState(false);
+  const [optimizerError, setOptimizerError] = useState('');
+
+  useEffect(() => {
+    if (!isSuperAdmin) return undefined;
+    const controller = new AbortController();
+    api.get('/clusters', { signal: controller.signal })
+      .then(({ data }) => setOptimizerClusters(data.data || []))
+      .catch(() => { if (!controller.signal.aborted) setOptimizerError('Could not load clusters. Refresh to retry.'); });
+    return () => controller.abort();
+  }, [isSuperAdmin]);
   const [activeTab, setActiveTab] = useState('schedule');
   const [tasks, setTasks] = useState([]);
   const [artisans, setArtisans] = useState([]);
@@ -56,12 +72,16 @@ export function ProductionPlanningPage() {
   };
 
   const runOptimizer = async () => {
+    if (optimizing || (isSuperAdmin && !optimizerClusterId)) return;
+    setOptimizing(true);
     try {
-      const res = await api.post('/production/optimize', {});
-      setOptResult(res.data.data);
-      toast('OR-Tools allocation plan ready', 'success');
-    } catch {
-      toast('Optimizer failed', 'error');
+      const { data } = await api.post('/production/optimize', isSuperAdmin ? { clusterId: optimizerClusterId } : {});
+      setOptResult(data.data);
+      toast('Allocation plan ready', 'success');
+    } catch (error) {
+      toast(error.response?.data?.message || 'Could not generate an allocation plan.', 'error');
+    } finally {
+      setOptimizing(false);
     }
   };
 
@@ -100,9 +120,25 @@ export function ProductionPlanningPage() {
             <Cpu className="w-3.5 h-3.5" /> What-If Simulation
           </Button>
           {activeTab === 'schedule' && (
-            <Button size="sm" onClick={runOptimizer}>
-              <Sparkles className="w-3.5 h-3.5" /> Optimize Allocation
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {isSuperAdmin && (
+                <label className="flex flex-wrap items-center gap-2 text-xs font-medium">
+                  Allocation cluster
+                  <select aria-label="Allocation cluster" className="max-w-56 rounded-lg border border-slate-300 px-2 py-1.5 dark:border-slate-700"
+                    disabled={optimizing} value={optimizerClusterId} onChange={(event) => {
+                      setOptResult(null);
+                      setOptimizerClusterId(event.target.value);
+                    }}>
+                    <option value="">Select a cluster</option>
+                    {optimizerClusters.map(({ _id, name }) => <option key={_id} value={_id}>{name}</option>)}
+                  </select>
+                </label>
+              )}
+              <Button size="sm" onClick={runOptimizer} disabled={optimizing || (isSuperAdmin && !optimizerClusterId)}>
+                <Sparkles className="w-3.5 h-3.5" /> {optimizing ? 'Optimizing...' : 'Optimize Allocation'}
+              </Button>
+              {optimizerError && <span role="alert" className="text-xs text-red-700">{optimizerError}</span>}
+            </div>
           )}
         </div>
       </div>

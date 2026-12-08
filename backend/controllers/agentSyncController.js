@@ -419,18 +419,24 @@ exports.getSyncBootstrap = asyncHandler(async (req, res) => {
 
 exports.batchSyncOfflineQueue = asyncHandler(async (req, res) => {
   const { operations = [] } = req.body;
+  if (!req.artisanProfile) throw new ApiError(403, 'Artisan profile required');
+  if (!Array.isArray(operations)) throw new ApiError(400, 'Operations must be an array');
+  const { _id: artisanId, clusterId } = req.artisanProfile;
   const results = [];
 
   for (const op of operations) {
-    const { idempotencyKey, type, payload = {} } = op;
+    const { idempotencyKey, type, payload = {} } = op || {};
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      results.push({ idempotencyKey, status: 'error', message: 'Invalid operation details' });
+      continue;
+    }
     try {
       if (type === 'attendance') {
-        const dup = idempotencyKey ? await Attendance.findOne({ idempotencyKey }).lean() : null;
+        const dup = idempotencyKey ? await Attendance.findOne({ idempotencyKey, artisanId, clusterId }).lean() : null;
         if (dup) {
           results.push({ idempotencyKey, status: 'deduplicated', recordId: dup._id });
           continue;
         }
-        const artisanId = req.artisanProfile?._id || payload.artisanId;
         const today = payload.date || new Date().toISOString().slice(0, 10);
         const existingDate = await Attendance.findOne({ artisanId, date: today });
         if (existingDate) {
@@ -438,7 +444,7 @@ exports.batchSyncOfflineQueue = asyncHandler(async (req, res) => {
           continue;
         }
         const created = await Attendance.create({
-          clusterId: req.artisanProfile?.clusterId || req.user.clusterId,
+          clusterId,
           artisanId,
           date: today,
           status: payload.status || 'present',
@@ -447,21 +453,23 @@ exports.batchSyncOfflineQueue = asyncHandler(async (req, res) => {
         });
         results.push({ idempotencyKey, status: 'synced', recordId: created._id });
       } else if (type === 'production_log') {
-        const dup = idempotencyKey ? await ProductionLog.findOne({ idempotencyKey }).lean() : null;
-        if (dup) {
-          results.push({ idempotencyKey, status: 'deduplicated', recordId: dup._id });
+        const task = await ProductionTask.findOne({ _id: payload.taskId, artisanId, clusterId });
+        if (!task) {
+          results.push({ idempotencyKey, status: 'error', message: 'Assigned task not found' });
           continue;
         }
-        const task = await ProductionTask.findById(payload.taskId);
-        if (!task) {
-          results.push({ idempotencyKey, status: 'error', message: 'Task not found' });
+        const dup = idempotencyKey
+          ? await ProductionLog.findOne({ idempotencyKey, artisanId, taskId: task._id }).lean()
+          : null;
+        if (dup) {
+          results.push({ idempotencyKey, status: 'deduplicated', recordId: dup._id });
           continue;
         }
         const units = Math.max(0, Number(payload.unitsProduced || 0));
         const log = await ProductionLog.create({
           clusterId: task.clusterId,
           taskId: task._id,
-          artisanId: req.artisanProfile?._id || task.artisanId,
+          artisanId,
           unitsProduced: units,
           hoursWorked: Number(payload.hoursWorked || 0),
           notes: payload.notes || 'Offline synced log',
@@ -477,7 +485,7 @@ exports.batchSyncOfflineQueue = asyncHandler(async (req, res) => {
         results.push({ idempotencyKey, status: 'unsupported_type' });
       }
     } catch (err) {
-      results.push({ idempotencyKey, status: 'error', message: err.message });
+      results.push({ idempotencyKey, status: 'error', message: err.code === 11000 ? 'Operation key is already in use' : 'Could not sync this operation' });
     }
   }
 

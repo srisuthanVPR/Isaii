@@ -17,6 +17,13 @@ Use the FastAPI, Express, and Vite framework presets respectively. Vite uses npm
 
 ## Deployment and verification
 
+Run the local browser smoke test with `npm --prefix frontend test -- --with-local-ai`.
+Set `CHROME_PATH` to the Chrome executable, `PYTHON_PATH` to the AI virtual
+environment's Python executable, and `MONGOD_PATH` if MongoDB is outside PATH.
+The test builds the frontend with a local API URL and starts disposable local
+services. It signs in to all five workspaces using local demo fixtures and
+checks route rendering, authorization, and selected form submissions.
+
 1. Copy the new production key value from the ignored .env.ai-rotation file into the two Vercel Secret variables. Keep the value out of shell output and the frontend. The local backend and AI service have a separate matching key.
 2. After approving the code and Git push, deploy FastAPI and Express from the same revision close together. The backend may use fallback while the shared key changes. Then deploy the Vite frontend with its production API URL.
 3. Open /health on the AI service and confirm HTTP 200. Send GET /ai/health with a deliberately invalid X-AI-Service-Key and expect HTTP 401. A missing server-side key leaves /health public and causes protected requests to return HTTP 503.
